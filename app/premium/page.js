@@ -75,6 +75,7 @@ export default function PremiumPage() {
   const [user, setUser] = useState(null);
   const [showAuthGate, setShowAuthGate] = useState(false);
   const [authGateReason, setAuthGateReason] = useState('buy');
+  const [allowExtend, setAllowExtend] = useState(false);
   const timer = useTimer();
 
   // Load initial data
@@ -83,7 +84,7 @@ export default function PremiumPage() {
       fetch('/api/hwasi/plans').then(r=>r.json()).catch(()=>({})),
       secureFetch('/api/hwasi/premium?me=1').then(r=>r.json()).catch(()=>({})),
       fetch('/api/hwasi/payment-settings').then(r=>r.json()).catch(()=>({})),
-      fetch('/api/verify').then(r=>r.json()).catch(()=>({ auth: false })),
+      secureFetch('/api/verify').then(r=>r.json()).catch(()=>({ auth: false })),
     ]).then(([pd, sub, ps, authData]) => {
       if (authData && authData.auth) setUser(authData.user || authData);
 
@@ -268,22 +269,27 @@ export default function PremiumPage() {
     </div>
   );
 
-  /* ── Already Premium Screen ── */
-  if (status?.isPremium && !keySuccess) return (
+  /* ── Already Premium Screen (with Extend option!) ── */
+  if ((status?.isPremium || ['admin', 'advisor'].includes(user?.role)) && !keySuccess && !allowExtend) return (
     <div style={{minHeight:'100vh',background:'linear-gradient(145deg,#050010,#0a001a)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',padding:24}}>
       <div style={{fontSize:80,marginBottom:16,filter:'drop-shadow(0 0 30px rgba(245,158,11,.6))'}}>👑</div>
       <h2 style={{fontSize:30,fontWeight:900,marginBottom:8,background:'linear-gradient(to right,#fbbf24,#f59e0b)',WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent'}}>
         You're Already Premium!
       </h2>
       <p style={{fontSize:15,color:'rgba(255,255,255,.5)',maxWidth:380,marginBottom:8,lineHeight:1.7}}>Your premium plan is active. Go enjoy unlimited access!</p>
-      {status.expiresAt && (
+      {status?.expiresAt && (
         <p style={{fontSize:13,color:'#f59e0b',marginBottom:24}}>
           Expires: {new Date(status.expiresAt).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}
         </p>
       )}
-      <Link href="/gallery" style={{padding:'14px 32px',borderRadius:16,background:'linear-gradient(135deg,#7c3aed,#ec4899)',color:'#fff',fontWeight:800,textDecoration:'none',fontSize:15,boxShadow:'0 12px 32px rgba(236,72,153,.35)'}}>
-        🎬 Watch Videos Now
-      </Link>
+      <div style={{display:'flex',gap:12,flexWrap:'wrap',justifyContent:'center'}}>
+        <Link href="/gallery" style={{padding:'14px 32px',borderRadius:16,background:'linear-gradient(135deg,#7c3aed,#ec4899)',color:'#fff',fontWeight:800,textDecoration:'none',fontSize:15,boxShadow:'0 12px 32px rgba(236,72,153,.35)'}}>
+          🎬 Watch Videos Now
+        </Link>
+        <button onClick={() => setAllowExtend(true)} style={{padding:'14px 26px',borderRadius:16,background:'rgba(245,158,11,.14)',border:'1px solid rgba(245,158,11,.4)',color:'#fbbf24',fontWeight:800,fontSize:14,cursor:'pointer'}}>
+          ⏳ Extend / Add Days →
+        </button>
+      </div>
     </div>
   );
 

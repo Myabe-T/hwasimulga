@@ -2646,9 +2646,9 @@ export default function AdminPage() {
                   <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => { fetch('/api/hwasi/plans').then(x => x.json()).then(d => setPlansConfig(d.plans || null)); }}>↻ Refresh</button>
                 </div>
                 {plansMsg && <div style={{ padding: '8px 14px', borderRadius: 8, background: plansMsg.includes('✅') ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', color: plansMsg.includes('✅') ? '#4ade80' : '#f87171', marginBottom: 12, fontSize: 13 }}>{plansMsg}</div>}
-                {['basic', 'plus', 'pro'].map(key => {
+                {['trial', 'basic', 'plus', 'pro'].map(key => {
                   const p = (plansConfig || {})[key] || {};
-                  const defaultIcons = { basic: '⚡', plus: '🚀', pro: '👑' };
+                  const defaultIcons = { trial: '🔥', basic: '⚡', plus: '🚀', pro: '👑' };
                   return (
                     <div key={key} style={{ border: '1px solid rgba(255,255,255,.08)', borderRadius: 14, padding: 20, marginBottom: 16 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
@@ -2686,7 +2686,7 @@ export default function AdminPage() {
                   disabled={plansSaving || !plansConfig}
                   onClick={async () => {
                     setPlansSaving(true); setPlansMsg('');
-                    const r = await fetch('/api/hwasi/plans', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plansConfig) });
+                    const r = await fetch('/api/hwasi/plans', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plans: plansConfig }) });
                     const d = await r.json();
                     setPlansSaving(false);
                     if (d.ok) { setPlansConfig(d.plans); setPlansMsg('✅ Plans saved! Changes are live for all users.'); }

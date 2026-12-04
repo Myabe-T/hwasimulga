@@ -74,7 +74,11 @@ export async function POST(req) {
 
     // 3. Valid and successfully redeemed (200)
     if (fcRes.ok && fcData.valid === true) {
-      const tier = (fcData.tier || fcData.plan || 'basic').toLowerCase();
+      const rawTier = String(fcData.tier || fcData.plan || '').toLowerCase();
+      const rawName = String(fcData.planName || '').toLowerCase();
+      const priceHint = Number(fcData.priceINR || fcData.amount || 0);
+      const isTrial = rawTier.includes('trial') || rawTier.includes('7') || rawName.includes('trial') || priceHint === 59;
+      const tier = isTrial ? 'trial' : (rawTier || 'basic');
       const days = Number(fcData.days) || (tier === 'pro' ? 730 : tier === 'plus' ? 90 : tier === 'trial' ? 7 : 20);
       const planName = fcData.planName || (tier === 'trial' ? 'Trial Pass' : (tier.charAt(0).toUpperCase() + tier.slice(1)));
 

@@ -155,7 +155,7 @@ export async function POST(req) {
     isGuest: !session,
     isPremium: false,
     token,
-  }));
+  }), { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
   return attachGuestCookie(res, req, existingGid, guestCookieId);
 }
 
@@ -196,6 +196,6 @@ export async function GET(req) {
     allowed: windowStatus.remaining > 0,
     isPremium: false,
     ...windowStatus,
-  }));
+  }), { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
   return attachGuestCookie(res, req, existingGid, guestCookieId);
 }

@@ -98,6 +98,7 @@ export default function WatchPage() {
   const [activeRelatedPreviewId, setActiveRelatedPreviewId] = useState(null);
   const [watchSettings, setWatchSettings] = useState({ autoPremiumPercent: 40, autoPremiumSeed: 'desihawas-vip-40', deletedIds: [] });
   const [watchCurated, setWatchCurated] = useState({ instaviral: [], premium: [], freeOverrides: [] });
+  const [vipModalId, setVipModalId] = useState(null);
 
   // Interactive Video Tags State (Image 3)
   const [tags, setTags] = useState([]);
@@ -109,6 +110,15 @@ export default function WatchPage() {
 
   const thumbSrc = useCallback((id) => {
     return Number(id) >= 10000 ? `/api/hwasi/thumb-extra/${id}` : `/api/hwasi/thumbnail/${id}`;
+  }, []);
+
+  // Guard against browser bfcache replaying an old video after daily limit was exhausted
+  useEffect(() => {
+    const onPageShow = (e) => {
+      if (e.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
   }, []);
 
   // 1. Silently replace raw numbers in browser address bar with encrypted "v_..." token
@@ -431,9 +441,14 @@ export default function WatchPage() {
     }
   };
 
-  // Navigate to another video smoothly with encrypted URL
+  // Navigate to another video smoothly (show in-page VIP popup if locked so closing keeps user on suggestions!)
   const handleOpenRelated = (id) => {
     setActiveRelatedPreviewId(null);
+    const isPriv = Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor');
+    if (!isPriv && isVideoPremiumLocked(id, watchSettings, watchCurated)) {
+      setVipModalId(Number(id));
+      return;
+    }
     router.push(`/watch/${encodeVideoId(id)}`);
   };
 
@@ -521,16 +536,36 @@ export default function WatchPage() {
 
   if (state === 'blocked') {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#0a0015,#18002e)', color: '#fff', textAlign: 'center', padding: 24 }}>
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#0a0015,#18002e)', color: '#fff', textAlign: 'center', padding: 24, position: 'relative' }}>
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== 'undefined' && window.history.length > 1) router.back();
+            else router.push('/gallery');
+          }}
+          aria-label="Close"
+          style={{ position: 'fixed', top: 20, right: 20, width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.2)', color: '#fff', fontSize: 18, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          ✕
+        </button>
         <div style={{ fontSize: 56, marginBottom: 16 }}>💎</div>
         <h1 style={{ fontSize: 26, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Exclusive VIP Video</h1>
-        <p style={{ color: 'rgba(255,255,255,.6)', marginBottom: 24, maxWidth: 400 }}>This is an exclusive VIP video and requires an active Premium membership.</p>
+        <p style={{ color: 'rgba(255,255,255,.65)', marginBottom: 24, maxWidth: 420, lineHeight: 1.6 }}>This video belongs to our VIP Collection. Unlock all 40%+ VIP clips, Insta Viral &amp; unlimited streaming starting at ₹59!</p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <Link href="/premium" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>💎 Get Premium VIP</Link>
+          <Link href="/premium" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15 }}>💎 Get Premium VIP (from ₹59)</Link>
           {!user && (
             <Link href={`/login?redirect=/watch/${encodedVideoId}`} style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>🔑 Login</Link>
           )}
-          <Link href="/gallery" style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Back to Gallery</Link>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.history.length > 1) router.back();
+              else router.push('/gallery');
+            }}
+            style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer' }}
+          >
+            ✕ Close / Go Back
+          </button>
         </div>
       </div>
     );
@@ -590,13 +625,15 @@ export default function WatchPage() {
           {user && (
             <Link href="/gallery?view=profile" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
               <span className="drawer-nav-icon">👤</span>
-              <span>My Profile</span>
+              <span>My Profile / Settings</span>
             </Link>
           )}
-          <Link href="/support" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
-            <span className="drawer-nav-icon">💬</span>
-            <span>Help &amp; Support</span>
-          </Link>
+          {!user && (
+            <Link href="/support" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
+              <span className="drawer-nav-icon">💬</span>
+              <span>Help &amp; Support</span>
+            </Link>
+          )}
           {user?.role === 'admin' && (
             <Link href="/admin" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
               <span className="drawer-nav-icon">⚙️</span>
@@ -1139,6 +1176,110 @@ export default function WatchPage() {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── VIP Suggestion Modal (stay on page with ✕ close) ── */}
+      {vipModalId && (
+        <div className="modal-overlay" onClick={() => setVipModalId(null)}>
+          <div
+            className="modal-box"
+            onClick={e => e.stopPropagation()}
+            style={{ position: 'relative', textAlign: 'center', maxWidth: 420 }}
+          >
+            <button
+              type="button"
+              aria-label="Close VIP modal"
+              onClick={() => setVipModalId(null)}
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                width: 32,
+                height: 32,
+                borderRadius: '50%',
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                color: '#cbd5e1',
+                fontSize: 15,
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              ✕
+            </button>
+            <div style={{ fontSize: 38, marginBottom: 8 }}>💎</div>
+            <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 8, color: '#fff' }}>
+              VIP Exclusive Video #{vipModalId}
+            </h3>
+            <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, marginBottom: 18 }}>
+              This video requires a VIP Pass. Unlock unlimited HD streams, zero daily caps, and all VIP exclusives — Trial Pass starts from just ₹59.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setVipModalId(null);
+                  router.push('/premium');
+                }}
+                style={{
+                  width: '100%',
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 800,
+                  fontSize: 14.5,
+                  cursor: 'pointer',
+                }}
+              >
+                💎 Get VIP Premium →
+              </button>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVipModalId(null);
+                    router.push('/?auth=login');
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '11px 16px',
+                    borderRadius: 12,
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    color: '#f1f5f9',
+                    fontWeight: 700,
+                    fontSize: 13.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🔐 Login to Account
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setVipModalId(null)}
+                style={{
+                  width: '100%',
+                  padding: '10px 16px',
+                  borderRadius: 12,
+                  background: 'transparent',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  color: 'rgba(255,255,255,0.65)',
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                ✕ Maybe Later (Stay Here)
+              </button>
+            </div>
           </div>
         </div>
       )}

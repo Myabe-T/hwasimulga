@@ -149,9 +149,17 @@ export default function GalleryPage() {
     const pathname = window.location.pathname.replace(/^\//, '').toLowerCase();
     const searchParams = new URLSearchParams(window.location.search);
     const tabParam = searchParams.get('tab')?.toLowerCase();
+    const viewParam = searchParams.get('view')?.toLowerCase();
     const queryParam = searchParams.get('q') || searchParams.get('search');
     if (queryParam) {
       setSearchQuery(queryParam);
+    }
+
+    if (viewParam === 'bookmarks') {
+      setView('bookmarks');
+    } else if (viewParam === 'history') {
+      setView('gallery');
+      setHomeTab('recent');
     }
 
     const pathToTab = {
@@ -166,7 +174,7 @@ export default function GalleryPage() {
       'help': 'support',
     };
 
-    const initialSection = pathToTab[pathname] || pathToTab[tabParam] || (tabParam && ['account','stats','sessions','subscriptions','transactions','support'].includes(tabParam) ? tabParam : null);
+    const initialSection = pathToTab[pathname] || pathToTab[tabParam] || (viewParam === 'profile' ? 'account' : null) || (tabParam && ['account','stats','sessions','subscriptions','transactions','support'].includes(tabParam) ? tabParam : null);
     if (initialSection) {
       setProfileTab(initialSection);
       setView('profile');
@@ -1117,18 +1125,20 @@ export default function GalleryPage() {
                   <circle cx="12" cy="7" r="4"/>
                 </svg>
               </span>
-              My Profile
+              My Profile / Settings
             </button>
           )}
 
-          <a href="/support" className={styles.sidebarItem}>
-            <span className={styles.sidebarIcon} style={{ background:'rgba(168,85,247,.18)' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c084fc" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-              </svg>
-            </span>
-            Help &amp; Support
-          </a>
+          {!user && (
+            <a href="/support" className={styles.sidebarItem}>
+              <span className={styles.sidebarIcon} style={{ background:'rgba(168,85,247,.18)' }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c084fc" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                </svg>
+              </span>
+              Help &amp; Support
+            </a>
+          )}
 
           <a href="/terms" className={styles.sidebarItem} style={{ fontSize:12 }}>
             <span className={styles.sidebarIcon} style={{ background:'rgba(107,114,128,.15)' }}>
@@ -1291,7 +1301,7 @@ export default function GalleryPage() {
                       </button>
                     </div>
                     <button className={styles.udItem} onClick={() => { openProfile('account'); setUserMenuOpen(false); }}>
-                      👤 My Profile
+                      👤 My Profile / Settings
                     </button>
                     <button className={styles.udItem} onClick={() => { setView('bookmarks'); setUserMenuOpen(false); }}>
                       🔖 My Bookmarks

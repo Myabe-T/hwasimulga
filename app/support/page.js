@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { secureFetch } from '@/lib/crypto';
 
 export default function SupportPage() {
   const [user, setUser] = useState(null);
@@ -21,13 +22,14 @@ export default function SupportPage() {
   const [loadingTickets, setLoadingTickets] = useState(false);
 
   useEffect(() => {
-    fetch('/api/verify')
+    secureFetch('/api/verify')
       .then(r => r.json())
       .then(d => {
-        if (d.auth && d.user) {
-          setUser(d.user);
-          setName(d.user.displayName || d.user.username || '');
-          setEmail(d.user.email || '');
+        if (d && d.auth) {
+          const u = d.user || d;
+          setUser(u);
+          setName(u.displayName || u.username || '');
+          setEmail(u.email || '');
           fetchUserTickets();
         }
       })
