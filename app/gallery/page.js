@@ -1,6 +1,8 @@
 'use client';
 import { secureFetch, encodeVideoSlug, decodeVideoSlug } from '@/lib/crypto';
 import { encodeVideoId } from '@/lib/videoToken';
+import { isVideoPremiumLocked, isVideoAutoLocked } from '@/lib/premiumLock';
+import { getLightFingerprint } from '@/lib/clientFp';
 import Link from 'next/link';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import styles from './gallery.module.css';
@@ -30,14 +32,9 @@ function viewCount(id) {
   return String(base);
 }
 
-// Browser fingerprint for free tier
+// Browser fingerprint for free tier (light hardware traits consistent across Incognito & browsers)
 function getFingerprint() {
-  try {
-    const raw = [screen.width, screen.height, screen.colorDepth, Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.language, navigator.hardwareConcurrency || ''].join('|');
-    let hash = 0;
-    for (let i = 0; i < raw.length; i++) { hash = ((hash << 5) - hash) + raw.charCodeAt(i); hash |= 0; }
-    return 'fp_' + Math.abs(hash).toString(36);
-  } catch { return 'fp_unknown'; }
+  return getLightFingerprint();
 }
 
 const REPORT_REASONS = ['inappropriate', 'duplicate', 'broken', 'spam', 'other'];
@@ -133,6 +130,9 @@ export default function GalleryPage() {
   const [mobileGridCols, setMobileGridCols] = useState(1); // 1 or 2 columns on mobile
   const [hoverPreviewEnabled, setHoverPreviewEnabled] = useState(true); // Toggle hover preview on/off
   const [quickCurateFlash, setQuickCurateFlash] = useState(''); // flash toast for quick curate
+  const [streakInfo, setStreakInfo] = useState(null);
+  const [referralInfo, setReferralInfo] = useState(null);
+  const [streakBanner, setStreakBanner] = useState('');
   const tabPillRef = useRef(null);
 
   // Auto-scroll active tab into view on mobile and tablet
@@ -332,8 +332,20 @@ export default function GalleryPage() {
         setCuratedLoading(false);
       }).catch(()=>{ setCuratedLoading(false); });
 
+      // Capture referral link if landed on gallery with ?ref=
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const refParam = (sp.get('ref') || '').trim().toUpperCase();
+        if (refParam) localStorage.setItem('dh_ref', refParam);
+      } catch {}
+
+      const fpHeader = { headers: { 'x-dh-fp': getLightFingerprint() } };
+
       if (!d.auth) {
         setUser(null);
+        secureFetch('/api/hwasi/views', fpHeader).then(x => x.json()).then(vs => {
+          if (vs && typeof vs === 'object') setViewStatus(vs);
+        }).catch(() => {});
         return;
       }
 
@@ -349,16 +361,26 @@ export default function GalleryPage() {
         }
       }
 
-      // ── PHASE 2: load auth-gated data in background for member ──
+      // ── PHASE 2: load auth-gated data + daily streak + referral status in background ──
       Promise.all([
         fetch('/api/hwasi/history/me').then(x=>x.json()).catch(()=>[]),
-        secureFetch('/api/hwasi/views').then(x=>x.json()).catch(()=>({ allowed:true })),
+        secureFetch('/api/hwasi/views', fpHeader).then(x=>x.json()).catch(()=>({ allowed:true })),
         fetch('/api/hwasi/bookmarks').then(x=>x.json()).catch(()=>({ ids:[] })),
-      ]).then(([h, vs, bm]) => {
+        fetch('/api/hwasi/streak', { method: 'POST' }).then(x=>x.json()).catch(()=>null),
+        fetch('/api/hwasi/referrals').then(x=>x.json()).catch(()=>null),
+      ]).then(([h, vs, bm, stData, refData]) => {
         setMyHistory(Array.isArray(h) ? h : []);
         setViewStatus(vs);
         if (vs?.isPremium || ['admin','advisor'].includes(d.role)) setIsPremium(true);
         setBookmarks(new Set((bm.ids || []).map(Number)));
+        if (stData?.ok) {
+          setStreakInfo(stData);
+          if (stData.justUnlockedVip) {
+            setStreakBanner('🔥 7-Day Login Streak Complete! You just unlocked 1 FREE Day of VIP Premium!');
+            setIsPremium(true);
+          }
+        }
+        if (refData?.ok) setReferralInfo(refData);
         if (vs?.isPremium) {
           const KEY = `dh_premwelcome_${d.sub}`;
           if (!localStorage.getItem(KEY)) {
@@ -543,17 +565,26 @@ export default function GalleryPage() {
   }
 
   const openModal = useCallback((id) => {
-    const isInstaViral = instaviralIds.includes(Number(id));
-    const isPremVid = (curated?.premium || []).includes(Number(id));
+    const isPremVid = isVideoPremiumLocked(id, settings, curated);
     const isPriv = isPremium || viewStatus?.isPremium || user?.role === 'admin' || user?.role === 'advisor';
 
-    if ((isInstaViral || isPremVid) && !isPriv) {
-      setInstaViralBlock(true);
+    if (isPremVid && !isPriv) {
+      setInstaViralBlock(Number(id));
       return;
     }
-    // Normal videos play freely for both guests and members!
+    // Enforce guest (2/24h) / free user (5/24h) limit before leaving gallery OR let /watch/[id] handle it seamlessly
+    if (!isPriv && viewStatus && viewStatus.remaining === 0) {
+      if (!user) {
+        setGuestAuthModal(true);
+      } else {
+        setUpgradeInfo(viewStatus);
+        setShowUpgrade(true);
+      }
+      return;
+    }
+    // Normal videos play freely within daily quota!
     window.location.href = '/watch/' + encodeVideoId(id);
-  }, [user, instaviralIds, curated, isPremium, viewStatus]);
+  }, [user, settings, curated, isPremium, viewStatus]);
 
   const legacyOpenModal = useCallback(async (id, fromPopState = false) => {
     // Keep ref in sync
@@ -806,11 +837,26 @@ export default function GalleryPage() {
 
   // ── Toggle VIP Premium status on any video (admin/advisor only) ──
   async function handleTogglePremium(videoId) {
-    const existing = curated.premium || [];
+    const existing = (curated.premium || []).map(Number);
+    const freeOv = (curated.freeOverrides || []).map(Number);
     const numId = Number(videoId);
-    const isPrem = existing.includes(numId);
-    const updatedList = isPrem ? existing.filter(x => x !== numId) : [...new Set([...existing, numId])];
-    const updated = { ...curated, premium: updatedList };
+    const currentlyLocked = isVideoPremiumLocked(numId, settings, curated);
+
+    let nextPremium = existing;
+    let nextFreeOv = freeOv;
+    if (currentlyLocked) {
+      // Unlock: remove from curated.premium and add to freeOverrides if auto-locked
+      nextPremium = existing.filter(x => x !== numId);
+      if (isVideoAutoLocked(numId, settings) && !freeOv.includes(numId)) {
+        nextFreeOv = [...freeOv, numId];
+      }
+    } else {
+      // Lock: remove from freeOverrides and add to curated.premium
+      nextFreeOv = freeOv.filter(x => x !== numId);
+      if (!existing.includes(numId)) nextPremium = [...existing, numId];
+    }
+
+    const updated = { ...curated, premium: nextPremium, freeOverrides: nextFreeOv };
     const r = await fetch('/api/hwasi/curated', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
@@ -818,7 +864,7 @@ export default function GalleryPage() {
     if (r.ok) {
       const d = await r.json();
       setCurated(d);
-      setQuickCurateFlash(isPrem ? `🔓 #${videoId} removed from VIP Premium` : `💎 #${videoId} set to VIP Premium (preview only for free users)!`);
+      setQuickCurateFlash(currentlyLocked ? `🔓 #${videoId} unlocked for free users` : `💎 #${videoId} set to VIP Premium (preview only for free users)!`);
       setTimeout(() => setQuickCurateFlash(''), 2500);
     } else {
       setQuickCurateFlash('❌ Failed to update premium status'); setTimeout(() => setQuickCurateFlash(''), 2000);
@@ -908,7 +954,7 @@ export default function GalleryPage() {
                 ) : (
                   <div className={`${styles.grid} ${mobileGridCols === 2 ? styles.gridCols2 : ''}`}>
                     {searchedTabIds().slice(0, 60).map((id, i) => {
-                      const isVideoPrem = (homeTab === 'instaviral' || instaviralIds.includes(Number(id)) || premiumVideoIds.includes(Number(id)));
+                      const isVideoPrem = (homeTab === 'instaviral' || isVideoPremiumLocked(id, settings, curated));
                       return (
                         <VideoCard key={id} id={id} index={i}
                           title={videoTitles[String(id)] || null}
@@ -922,7 +968,7 @@ export default function GalleryPage() {
                           onPlay={() => {
                             setSearchOpen(false);
                             if (isVideoPrem && !isPrivileged) {
-                              setInstaViralBlock(true);
+                              setInstaViralBlock(Number(id));
                             } else {
                               openModal(id);
                             }
@@ -1179,6 +1225,47 @@ export default function GalleryPage() {
             </button>
 
             {/* User chip OR Guest Login/Register */}
+            {!isPrivileged && viewStatus && (
+              <a
+                href={!user ? '/login' : '/premium'}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '5px 10px',
+                  borderRadius: 999,
+                  textDecoration: 'none',
+                  background: viewStatus.remaining === 0 ? 'rgba(239,68,68,.18)' : 'rgba(124,58,237,.18)',
+                  border: `1px solid ${viewStatus.remaining === 0 ? 'rgba(239,68,68,.4)' : 'rgba(139,92,246,.38)'}`,
+                  color: viewStatus.remaining === 0 ? '#fca5a5' : '#ddd6fe',
+                  whiteSpace: 'nowrap',
+                }}
+                title={viewStatus.resetLabel ? `Resets in ${viewStatus.resetLabel}` : 'Rolling 24h free video quota'}
+              >
+                {!user
+                  ? (viewStatus.remaining === 0 ? `🔒 0 of ${viewStatus.limit ?? 2} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 2} free left`)
+                  : (viewStatus.remaining === 0 ? `⏳ 0 of ${viewStatus.limit ?? 5} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 5} free left today`)}
+              </a>
+            )}
+            {user && streakInfo && !isPrivileged && (
+              <button
+                type="button"
+                onClick={() => openProfile('account')}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '5px 9px',
+                  borderRadius: 999,
+                  background: 'rgba(245,158,11,.15)',
+                  border: '1px solid rgba(245,158,11,.35)',
+                  color: '#fbbf24',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+                title="Login 7 days in a row = 1 Day Free VIP Premium!"
+              >
+                🔥 {streakInfo.streak || 1}/7
+              </button>
+            )}
             {user ? (
               <div className={styles.userChipWrap} data-usermenu="true">
                 <div className={styles.userChip} onClick={() => setUserMenuOpen(o => !o)} data-usermenu="true">
@@ -1274,7 +1361,7 @@ export default function GalleryPage() {
             ) : (
               <div className={`${styles.grid} ${mobileGridCols === 2 ? styles.gridCols2 : ''}`}>
                 {searchedTabIds().map((id, i) => {
-                  const isVideoPrem = (homeTab === 'instaviral' || instaviralIds.includes(Number(id)) || premiumVideoIds.includes(Number(id)));
+                  const isVideoPrem = (homeTab === 'instaviral' || isVideoPremiumLocked(id, settings, curated));
                   return (
                     <div key={id} style={{ position: 'relative' }}>
                       <VideoCard id={id} index={i}
@@ -1288,7 +1375,7 @@ export default function GalleryPage() {
                         onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
                         onPlay={() => {
                           if (isVideoPrem && !isPrivileged) {
-                            setInstaViralBlock(true);
+                            setInstaViralBlock(Number(id));
                           } else {
                             openModal(id);
                           }
@@ -1339,7 +1426,7 @@ export default function GalleryPage() {
             ) : (
               <div className={styles.grid}>
                 {bookmarkIds.map((id, i) => {
-                  const isVideoPrem = (homeTab === 'instaviral' || instaviralIds.includes(Number(id)) || premiumVideoIds.includes(Number(id)));
+                  const isVideoPrem = (homeTab === 'instaviral' || isVideoPremiumLocked(id, settings, curated));
                   return (
                     <VideoCard key={id} id={id} index={i}
                       title={videoTitles[String(id)] || null}
@@ -1350,7 +1437,7 @@ export default function GalleryPage() {
                       onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
                       onPlay={() => {
                         if (isVideoPrem && !isPrivileged) {
-                          setInstaViralBlock(true);
+                          setInstaViralBlock(Number(id));
                         } else {
                           openModal(id);
                         }
@@ -1378,6 +1465,8 @@ export default function GalleryPage() {
             plans={plans}
             myHistory={myHistory}
             bookmarkIds={bookmarkIds}
+            streakInfo={streakInfo}
+            referralInfo={referralInfo}
             initialTab={profileTab}
             onTabChange={(t) => {
               setProfileTab(t);
@@ -1579,22 +1668,59 @@ export default function GalleryPage() {
         </div>
       )}
 
+      {/* ── GUEST LIMIT / LOGIN PROMPT MODAL ── */}
+      {guestAuthModal && (
+        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.88)', backdropFilter:'blur(14px)', zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}
+          onClick={() => setGuestAuthModal(false)}>
+          <div style={{ background:'linear-gradient(145deg,#18032b,#24053d)', border:'1px solid rgba(139,92,246,.4)', borderRadius:24, padding:'34px 26px', maxWidth:430, width:'100%', textAlign:'center', boxShadow:'0 0 80px rgba(124,58,237,.45)' }}
+            onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize:54, marginBottom:10, lineHeight:1 }}>🔑</div>
+            <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 8px', background:'linear-gradient(135deg,#c4b5fd,#ec4899)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>
+              Guest Free Limit Reached ({viewStatus?.limit ?? 2}/{viewStatus?.limit ?? 2})
+            </h2>
+            <p style={{ color:'rgba(255,255,255,.72)', marginBottom:14, lineHeight:1.65, fontSize:14 }}>
+              You&apos;ve watched your <strong style={{color:'#f59e0b'}}>{viewStatus?.limit ?? 2} free guest videos</strong> for this 24h window.
+              {viewStatus?.resetLabel ? <> Guest quota resets in <strong style={{color:'#4ade80'}}>{viewStatus.resetLabel}</strong>.</> : ''}
+            </p>
+            <div style={{ background:'rgba(255,255,255,.05)', border:'1px solid rgba(255,255,255,.1)', borderRadius:14, padding:'12px 14px', marginBottom:18, fontSize:13, color:'rgba(255,255,255,.8)', textAlign:'left', lineHeight:1.6 }}>
+              <div>✅ <strong>Free Account:</strong> Watch <strong>{viewStatus?.userLimit ?? 5} videos every 24h</strong> + Bookmarks + History</div>
+              <div>👑 <strong>VIP Premium (from ₹100):</strong> <strong>Unlimited videos</strong>, 40%+ VIP collection, Downloads &amp; Zero Ads</div>
+            </div>
+            <a href="/register" style={{ display:'block', width:'100%', padding:'14px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:800, fontSize:15, marginBottom:10, textDecoration:'none' }}>
+              🚀 Create Free Account (Unlock {viewStatus?.userLimit ?? 5} Daily)
+            </a>
+            <a href="/login" style={{ display:'block', width:'100%', padding:'12px 0', borderRadius:12, border:'1px solid rgba(255,255,255,.2)', background:'rgba(255,255,255,.08)', color:'#fff', fontWeight:700, fontSize:14, marginBottom:10, textDecoration:'none' }}>
+              🔑 Already Have Account? Login
+            </a>
+            <a href="/premium" style={{ display:'block', width:'100%', padding:'11px 0', borderRadius:12, border:'1px solid rgba(245,158,11,.4)', background:'rgba(245,158,11,.12)', color:'#fbbf24', fontWeight:800, fontSize:13, marginBottom:10, textDecoration:'none' }}>
+              💎 Or Go VIP Unlimited (₹5/day) →
+            </a>
+            <button onClick={() => setGuestAuthModal(false)}
+              style={{ background:'none', border:'none', color:'rgba(255,255,255,.45)', padding:'8px 0', width:'100%', cursor:'pointer', fontSize:13 }}>
+              Continue Browsing Previews
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── UPGRADE MODAL (PREMIUM FOMO) ── */}
-      {/* ── Insta Viral Premium Block ── */}
+      {/* ── VIP / Insta Viral Premium Block ── */}
       {instaViralBlock && (
         <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.88)', backdropFilter:'blur(14px)', zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}
           onClick={() => setInstaViralBlock(false)}>
-          <div style={{ background:'linear-gradient(135deg,#1a0030,#2d0050)', border:'1px solid rgba(236,72,153,.35)', borderRadius:24, padding:'44px 36px', maxWidth:400, width:'100%', textAlign:'center', boxShadow:'0 0 80px rgba(124,58,237,.5)' }}
+          <div style={{ background:'linear-gradient(135deg,#1a0030,#2d0050)', border:'1px solid rgba(236,72,153,.35)', borderRadius:24, padding:'34px 28px', maxWidth:420, width:'100%', textAlign:'center', boxShadow:'0 0 80px rgba(124,58,237,.5)' }}
             onClick={e => e.stopPropagation()}>
-            <div style={{ fontSize:68, marginBottom:12, lineHeight:1 }}>💎</div>
-            <h2 style={{ fontSize:22, fontWeight:800, margin:'0 0 10px', background:'linear-gradient(135deg,#ec4899,#a855f7)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Premium Only Content</h2>
-            <p style={{ color:'rgba(255,255,255,.65)', marginBottom:28, lineHeight:1.7, fontSize:14 }}>
-              Insta Viral videos are exclusive to <strong style={{color:'#f59e0b'}}>Premium members</strong>.<br/>
-              Upgrade now to unlock the full collection instantly!
+            <div style={{ fontSize:60, marginBottom:10, lineHeight:1 }}>💎</div>
+            <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px', background:'linear-gradient(135deg,#ec4899,#a855f7)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Exclusive VIP Video</h2>
+            <p style={{ color:'rgba(255,255,255,.7)', marginBottom:16, lineHeight:1.65, fontSize:14 }}>
+              This video belongs to our <strong style={{color:'#f59e0b'}}>VIP Collection</strong> (unlocks all 40%+ locked clips + Insta Viral + HD downloads + unlimited daily watches).
             </p>
+            <div style={{ background:'rgba(245,158,11,.1)', border:'1px solid rgba(245,158,11,.28)', borderRadius:12, padding:'9px 12px', marginBottom:18, fontSize:12, color:'#fbbf24', fontWeight:700 }}>
+              ⚡ Instant Activation · Starts at just ₹100 (₹5/day) · Sale ends {globalTimer}
+            </div>
             <button onClick={() => window.location.href='/premium'}
               style={{ width:'100%', padding:'15px 0', borderRadius:12, border:'none', cursor:'pointer', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:800, fontSize:16, marginBottom:10, letterSpacing:.3 }}>
-              🚀 Upgrade to Premium
+              🚀 Unlock All VIP Videos Now
             </button>
             {!user && (
               <a href="/login"
@@ -1622,21 +1748,24 @@ export default function GalleryPage() {
             <div style={{ textAlign: 'center', marginBottom: 16 }}>
               <div style={{ fontSize: 44 }}>💎</div>
               <h2 style={{ margin: '8px 0 6px', fontSize: 22, fontWeight: 900, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Premium Access</h2>
-              <p style={{ fontSize: 13, color: 'rgba(255,255,255,.6)', margin: 0 }}>
+              <p style={{ fontSize: 13, color: 'rgba(255,255,255,.65)', margin: 0, lineHeight: 1.6 }}>
                 {upgradeInfo?.limitMsg
                   ? upgradeInfo.limitMsg
-                  : upgradeInfo?.hoursLeft
-                    ? `You've watched all ${upgradeInfo?.limit ?? 5} free videos. Come back in ${upgradeInfo.hoursLeft}h or upgrade now.`
-                    : `You've used all your free videos today. Upgrade for unlimited access.`}
+                  : upgradeInfo?.resetLabel
+                    ? <>You&apos;ve watched all <strong>{upgradeInfo?.limit ?? 5}</strong> free videos. Your daily quota resets in <strong style={{ color: '#4ade80' }}>{upgradeInfo.resetLabel}</strong> (after 24 hours).</>
+                    : upgradeInfo?.hoursLeft
+                      ? `You've watched all ${upgradeInfo?.limit ?? 5} free videos. Resets in ${upgradeInfo.hoursLeft}h or upgrade now.`
+                      : `You've used all your free videos in the last 24h. Upgrade for unlimited access.`}
               </p>
             </div>
 
             {/* Plan cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(105px,1fr))', gap: 10, marginBottom: 16 }}>
               {(plans ? Object.values(plans) : [
-                { id: 'basic', label: 'Basic', price: 100, originalPrice: 200, days: 14, icon: '⚡', color: '#7c3aed' },
-                { id: 'plus', label: 'Plus', price: 300, originalPrice: 500, days: 60, icon: '🚀', color: '#0ea5e9', popular: true },
-                { id: 'pro', label: 'Pro', price: 599, originalPrice: 999, days: 1095, icon: '👑', color: '#f59e0b' },
+                { id: 'trial', label: 'Trial Pass', price: 59, originalPrice: 99, days: 7, icon: '🔥', color: '#ec4899' },
+                { id: 'basic', label: 'Basic', price: 100, originalPrice: 200, days: 20, icon: '⚡', color: '#7c3aed' },
+                { id: 'plus', label: 'Plus', price: 300, originalPrice: 500, days: 90, icon: '🚀', color: '#0ea5e9', popular: true },
+                { id: 'pro', label: 'Pro', price: 599, originalPrice: 999, days: 730, icon: '👑', color: '#f59e0b' },
               ]).map(p => {
                 const save = (p.originalPrice || 0) - (p.price || 0);
                 return (
@@ -1732,8 +1861,9 @@ export default function GalleryPage() {
             <div style={{ padding: '8px 14px', background: 'rgba(245,158,11,.1)', border: '1px solid rgba(245,158,11,.25)', borderRadius: 12, marginBottom: 16, fontSize: 12, fontWeight: 600 }}>
               🔥 Flash Sale ends in <strong style={{ fontFamily: 'Courier New', color: '#f59e0b' }}>{globalTimer}</strong>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 18 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(88px,1fr))', gap: 8, marginBottom: 18 }}>
               {[
+                { label: 'Trial', icon: '🔥', price: plans?.trial?.price || 59, color: '#ec4899' },
                 { label: 'Basic', icon: '⚡', price: plans?.basic?.price || 100, color: '#7c3aed' },
                 { label: 'Plus', icon: '🚀', price: plans?.plus?.price || 300, color: '#0ea5e9', popular: true },
                 { label: 'Pro', icon: '👑', price: plans?.pro?.price || 599, color: '#f59e0b' },
@@ -1773,6 +1903,26 @@ export default function GalleryPage() {
               👑 Upgrade Now →
             </Link>
             <button className={styles.cancelBtn} onClick={() => setBookmarkLimitModal(false)}>Stay Free</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── STREAK 7-DAY FREE VIP POPUP ── */}
+      {streakBanner && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.82)', backdropFilter: 'blur(12px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setStreakBanner('')}>
+          <div style={{ background: 'linear-gradient(135deg,#1f062b,#2e0b42)', border: '1px solid rgba(245,158,11,.5)', borderRadius: 24, padding: '34px 26px', maxWidth: 420, width: '100%', textAlign: 'center', boxShadow: '0 24px 70px rgba(245,158,11,.3)' }}
+            onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize: 64, marginBottom: 10 }}>🔥</div>
+            <h2 style={{ fontSize: 23, fontWeight: 900, margin: '0 0 8px', background: 'linear-gradient(135deg,#fbbf24,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+              7-Day Streak Reward!
+            </h2>
+            <p style={{ fontSize: 14, color: 'rgba(255,255,255,.8)', lineHeight: 1.65, marginBottom: 20 }}>
+              {streakBanner}
+            </p>
+            <button onClick={() => setStreakBanner('')} style={{ width: '100%', padding: 14, borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', fontWeight: 800, fontSize: 15, cursor: 'pointer' }}>
+              🎬 Start Unlimited VIP Watching
+            </button>
           </div>
         </div>
       )}
@@ -1844,8 +1994,9 @@ export default function GalleryPage() {
 /* ════════════════════════════════════
    ProfileView — iTeraPlay style tabs
    ════════════════════════════════════ */
-function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, initialTab = 'account', onTabChange, onClose, onChangePwd, onLogout }) {
+function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, streakInfo, referralInfo, initialTab = 'account', onTabChange, onClose, onChangePwd, onLogout }) {
   const [tab, setTab] = useState(initialTab || 'account');
+  const [refCopied, setRefCopied] = useState(false);
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [email, setEmail] = useState(user.email || '');
@@ -2099,6 +2250,63 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, initialT
             </div>
           </div>
 
+          {/* 7-Day Login Streak Card */}
+          <div style={{ background: 'linear-gradient(135deg,rgba(245,158,11,.08),rgba(236,72,153,.06))', border: '1px solid rgba(245,158,11,.28)', borderRadius: 16, padding: 22 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: 16, fontWeight: 800, color: '#fbbf24', margin: 0 }}>🔥 7-Day Login Streak = 1 Day Free VIP</h2>
+              <span style={{ fontSize: 12, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: 'rgba(245,158,11,.2)', color: '#fde68a' }}>
+                Day {streakInfo?.streak ?? 1} / 7
+              </span>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>
+              Open DesiHawas 7 consecutive days to automatically unlock <strong>24 hours of Free VIP Premium</strong>!
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
+              {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                const active = (streakInfo?.streak ?? 1) >= day;
+                return (
+                  <div key={day} style={{
+                    textAlign: 'center', padding: '8px 4px', borderRadius: 10, fontSize: 11, fontWeight: 800,
+                    background: active ? 'linear-gradient(135deg,#f59e0b,#ec4899)' : 'rgba(255,255,255,.05)',
+                    border: active ? '1px solid #fbbf24' : '1px solid rgba(255,255,255,.1)',
+                    color: active ? '#fff' : 'var(--text3)',
+                  }}>
+                    {day === 7 ? '👑 D7' : `D${day}`}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Referral Bonus Card (2 friends hit 5/5 -> 10 videos/day!) */}
+          <div style={{ background: 'linear-gradient(135deg,rgba(124,58,237,.1),rgba(14,165,233,.06))', border: '1px solid rgba(139,92,246,.32)', borderRadius: 16, padding: 22 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: 16, fontWeight: 800, color: '#c4b5fd', margin: 0 }}>🎁 Refer 2 Friends → Unlock 10 Videos/Day</h2>
+              <span style={{ fontSize: 12, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: referralInfo?.bonusUnlocked ? 'rgba(34,197,94,.2)' : 'rgba(139,92,246,.22)', color: referralInfo?.bonusUnlocked ? '#4ade80' : '#ddd6fe' }}>
+                {referralInfo?.bonusUnlocked ? '✅ 10/Day Unlocked!' : `${referralInfo?.qualifiedCount ?? 0} / 2 Qualified`}
+              </span>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>
+              Share your link below. When <strong>2 friends register</strong> and each watch <strong>5 videos (hit their daily limit)</strong>, your free daily limit automatically doubles from <strong>5 → 10 videos/day</strong>!
+            </p>
+            {referralInfo?.referralUrl && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input readOnly value={referralInfo.referralUrl} style={{ ...inp, flex: 1, minWidth: 200, fontFamily: 'monospace', fontSize: 12 }} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(referralInfo.referralUrl).catch(() => {});
+                    setRefCopied(true);
+                    setTimeout(() => setRefCopied(false), 2000);
+                  }}
+                  style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#ec4899,#7c3aed)', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}
+                >
+                  {refCopied ? '✓ Copied!' : '📋 Copy Invite Link'}
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Change Password */}
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 24 }}>
             <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text1)', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 8 }}>🔒 Change Password</h2>
@@ -2210,8 +2418,8 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, initialT
               </div>
             </div>
             {!viewStatus?.isPremium && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 16 }}>
-                {(plans ? Object.values(plans) : [{ id: 'basic', label: 'Basic', price: 100, days: 14, icon: '⚡' }, { id: 'plus', label: 'Plus', price: 300, days: 60, icon: '🚀', popular: true }, { id: 'pro', label: 'Pro', price: 599, days: 1095, icon: '👑' }]).map(p => (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 10, marginBottom: 16 }}>
+                {(plans ? Object.values(plans) : [{ id: 'trial', label: 'Trial Pass', price: 59, days: 7, icon: '🔥' }, { id: 'basic', label: 'Basic', price: 100, days: 20, icon: '⚡' }, { id: 'plus', label: 'Plus', price: 300, days: 90, icon: '🚀', popular: true }, { id: 'pro', label: 'Pro', price: 599, days: 730, icon: '👑' }]).map(p => (
                   <a key={p.id} href="/premium"
                     style={{ display: 'block', padding: '14px 8px', borderRadius: 14, border: p.popular ? '1px solid var(--accent)' : '1px solid var(--border)', background: p.popular ? 'var(--accent-s)' : 'var(--surface2)', textAlign: 'center', textDecoration: 'none', transition: 'transform .2s' }}
                     onMouseOver={e => e.currentTarget.style.transform = 'translateY(-2px)'} onMouseOut={e => e.currentTarget.style.transform = 'none'}>
@@ -2592,57 +2800,70 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
   const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
   const hoverTimer = useRef(null);
   const touchStartTimeRef = useRef(0);
+  const touchStartPosRef = useRef({ x: 0, y: 0 });
   const touchMovedRef = useRef(false);
   const canvasRef = useRef(null);
   const animRef = useRef(null);
   const videoObjRef = useRef(null);
+  const touchVideoRef = useRef(null);
+
+  // Force mobile inline preview playback reliably whenever this card becomes the single active preview
+  useEffect(() => {
+    if (isHovered && isTouchDevice && !disablePreview && touchVideoRef.current) {
+      const vidEl = touchVideoRef.current;
+      vidEl.muted = true;
+      vidEl.play().catch(() => {});
+    }
+  }, [isHovered, isTouchDevice, disablePreview]);
 
   const handleMouseEnter = () => {
-    if (disablePreview) return;
+    if (disablePreview || isTouchDevice) return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     hoverTimer.current = setTimeout(() => {
       if (setActivePreviewId) setActivePreviewId(id);
-    }, 20); // 20ms ultra-fast response
+    }, 20);
   };
 
   const handleMouseLeave = () => {
+    if (isTouchDevice) return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     if (setActivePreviewId && activePreviewId === id) {
       setActivePreviewId(null);
     }
   };
 
-  const handleTouchStart = () => {
+  const handleTouchStart = (e) => {
     if (disablePreview) return;
+    const t = e.touches?.[0];
     touchStartTimeRef.current = Date.now();
+    touchStartPosRef.current = { x: t?.clientX || 0, y: t?.clientY || 0 };
     touchMovedRef.current = false;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => {
-      if (setActivePreviewId) setActivePreviewId(id);
-    }, 30);
+    // Activate ONLY this card as the single global preview even on quick finger flick!
+    if (setActivePreviewId) setActivePreviewId(id);
   };
 
-  const handleTouchMove = () => {
-    touchMovedRef.current = true;
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    if (setActivePreviewId && activePreviewId === id) {
-      setActivePreviewId(null);
+  const handleTouchMove = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = Math.abs(t.clientX - touchStartPosRef.current.x);
+    const dy = Math.abs(t.clientY - touchStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      // Mark moved so scroll-flicks don't open the video watch page, while KEEPING the preview playing!
+      touchMovedRef.current = true;
     }
   };
 
   const handleTouchEnd = () => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    if (touchMovedRef.current) {
-      if (setActivePreviewId && activePreviewId === id) {
-        setActivePreviewId(null);
-      }
-    }
+    // Do NOT cancel activePreviewId here — keep the flicked video previewing until another video is flicked/tapped!
   };
 
   const handleCardClick = (e) => {
     const holdDuration = Date.now() - touchStartTimeRef.current;
-    if (touchStartTimeRef.current > 0 && holdDuration > 250 && !touchMovedRef.current) {
+    if (touchMovedRef.current || (touchStartTimeRef.current > 0 && holdDuration > 350)) {
       touchStartTimeRef.current = 0;
+      touchMovedRef.current = false;
       return;
     }
     touchStartTimeRef.current = 0;
@@ -2799,6 +3020,7 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
           {/* Preview: native hardware video on touch/mobile, canvas on desktop to block IDM */}
           {isHovered && !disablePreview && isTouchDevice ? (
             <video
+              ref={touchVideoRef}
               src={getPreviewCdnUrl(id)}
               autoPlay
               muted
@@ -2806,6 +3028,7 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
               playsInline
               webkit-playsinline="true"
               preload="auto"
+              onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
               style={{
                 position: 'absolute',
                 inset: 0,

@@ -75,8 +75,8 @@ export async function POST(req) {
     // 3. Valid and successfully redeemed (200)
     if (fcRes.ok && fcData.valid === true) {
       const tier = (fcData.tier || fcData.plan || 'basic').toLowerCase();
-      const days = Number(fcData.days) || (tier === 'pro' ? 730 : tier === 'plus' ? 90 : 20);
-      const planName = fcData.planName || (tier.charAt(0).toUpperCase() + tier.slice(1));
+      const days = Number(fcData.days) || (tier === 'pro' ? 730 : tier === 'plus' ? 90 : tier === 'trial' ? 7 : 20);
+      const planName = fcData.planName || (tier === 'trial' ? 'Trial Pass' : (tier.charAt(0).toUpperCase() + tier.slice(1)));
 
       // Provision membership in Redis
       await setPremium(session.sub, tier, days, `forcloud:${fcData.code}`);
@@ -93,7 +93,7 @@ export async function POST(req) {
           plan: tier,
           planName,
           days,
-          priceINR: fcData.priceINR || (tier === 'pro' ? 599 : tier === 'plus' ? 300 : 100),
+          priceINR: fcData.priceINR || (tier === 'pro' ? 599 : tier === 'plus' ? 300 : tier === 'trial' ? 59 : 100),
           timestamp: fcData.redeemedAt || new Date().toISOString(),
           status: 'approved',
           approvedAt: fcData.redeemedAt || new Date().toISOString(),

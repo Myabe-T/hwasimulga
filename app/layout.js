@@ -1,6 +1,7 @@
 import './globals.css';
 import SecurityGuard from '@/components/SecurityGuard';
 import IdmGuardian from '@/components/IdmGuardian';
+import AdBlockGuard from '@/components/AdBlockGuard';
 
 export const metadata = {
   title: 'DesiHawas — Adult Site | Free Desi MMS & Viral Videos',
@@ -32,6 +33,7 @@ export default function RootLayout({ children }) {
       <body>
         <SecurityGuard />
         <IdmGuardian />
+        <AdBlockGuard />
         {children}
       </body>
     </html>

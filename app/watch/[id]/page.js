@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { secureFetch } from '@/lib/crypto';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
 import { encodeVideoId, decodeVideoId } from '@/lib/videoToken';
+import { isVideoPremiumLocked } from '@/lib/premiumLock';
+import { getLightFingerprint } from '@/lib/clientFp';
 
 // Common significant erotic/tag keywords for smart related video matching
 const KEYWORDS = [
@@ -94,7 +96,8 @@ export default function WatchPage() {
   // Video Aspect Ratio / Portrait Mode (removes black bars for vertical videos)
   const [isPortrait, setIsPortrait] = useState(false);
   const [activeRelatedPreviewId, setActiveRelatedPreviewId] = useState(null);
-  const [premiumVideoIds, setPremiumVideoIds] = useState(new Set());
+  const [watchSettings, setWatchSettings] = useState({ autoPremiumPercent: 40, autoPremiumSeed: 'desihawas-vip-40', deletedIds: [] });
+  const [watchCurated, setWatchCurated] = useState({ instaviral: [], premium: [], freeOverrides: [] });
 
   // Interactive Video Tags State (Image 3)
   const [tags, setTags] = useState([]);
@@ -125,32 +128,32 @@ export default function WatchPage() {
       try {
         // Auth check
         const authRes = await secureFetch('/api/verify').then(r => r.json()).catch(() => ({ auth: false }));
-        setUser(authRes.auth ? authRes : null);
+        const authUser = authRes.auth ? authRes : null;
+        setUser(authUser);
 
-        // Fetch titles catalogue, thumbnail IDs & curated sets for related grid
+        // Fetch titles catalogue, thumbnail IDs, curated sets & settings for related grid
         Promise.all([
           fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} })),
           fetch('/api/hwasi/thumbnails').then(r => r.json()).catch(() => ({ ids: [] })),
-          fetch('/api/hwasi/curated').then(r => r.json()).catch(() => ({}))
-        ]).then(([td, th, cd]) => {
+          fetch('/api/hwasi/curated').then(r => r.json()).catch(() => ({})),
+          secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => ({}))
+        ]).then(([td, th, cd, st]) => {
           const titles = td.titles || {};
           setAllTitles(titles);
           const curTitle = titles[String(rawVideoId)] || '';
           if (curTitle) {
             setTitle(curTitle);
           } else {
-            setTitle(user?.role === 'admin' || user?.role === 'advisor' ? `Exclusive Video #${rawVideoId}` : 'Exclusive DesiHawas Video');
+            setTitle(authUser?.role === 'admin' || authUser?.role === 'advisor' ? `Exclusive Video #${rawVideoId}` : 'Exclusive DesiHawas Video');
           }
           const tIds = new Set((th.ids || []).map(Number));
           setThumbIds(tIds);
-          const vIds = Object.keys(titles).map(Number).sort((a, b) => b - a);
-          setAllVideoIds(vIds.length > 0 ? vIds : Array.from({ length: 1177 }, (_, i) => 1177 - i));
+          const delSet = new Set((st?.deletedIds || []).map(Number));
+          const vIds = Object.keys(titles).map(Number).filter(id => !delSet.has(id)).sort((a, b) => b - a);
+          setAllVideoIds(vIds.length > 0 ? vIds : Array.from({ length: 1177 }, (_, i) => 1177 - i).filter(id => !delSet.has(id)));
 
-          const allPrem = new Set([
-            ...((cd?.instaviral || []).map(Number)),
-            ...((cd?.premium || []).map(Number)),
-          ]);
-          setPremiumVideoIds(allPrem);
+          setWatchSettings(st && !st.error ? st : { autoPremiumPercent: 40, autoPremiumSeed: 'desihawas-vip-40', deletedIds: [] });
+          setWatchCurated(cd && !cd.error ? cd : { instaviral: [], premium: [], freeOverrides: [] });
 
           // Load / Initialize Tags with video title
           fetch(`/api/hwasi/tags?videoId=${rawVideoId}&title=${encodeURIComponent(curTitle)}`)
@@ -164,17 +167,21 @@ export default function WatchPage() {
             .catch(() => {});
         });
 
-        // Request video stream token from views API
+        // Request video stream token from views API (send light fingerprint for CGNAT-safe 2-of-3 tracking)
         const viewRes = await secureFetch('/api/hwasi/views', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ videoId: Number(rawVideoId) }),
+          body: JSON.stringify({ videoId: Number(rawVideoId), fingerprint: getLightFingerprint() }),
         });
         const vData = await viewRes.json();
         setViewInfo(vData);
 
         if (!vData.allowed) {
-          if (viewRes.status === 401 || vData.code === 'LOGIN_REQUIRED') {
+          if (vData.code === 'VIDEO_DELETED') {
+            setState('deleted');
+            return;
+          }
+          if (viewRes.status === 401 || vData.code === 'LOGIN_REQUIRED' || vData.code === 'GUEST_LIMIT_REACHED') {
             setState('auth');
             return;
           }
@@ -229,11 +236,12 @@ export default function WatchPage() {
     if (!rawVideoId) return [];
     const currentKeywords = extractKeywords(title);
     const currId = Number(rawVideoId);
+    const delSet = new Set((watchSettings?.deletedIds || []).map(Number));
 
     const candidates = [];
     for (const [idStr, t] of Object.entries(allTitles)) {
       const id = Number(idStr);
-      if (id === currId) continue;
+      if (id === currId || delSet.has(id)) continue;
       const tLower = (t || '').toLowerCase();
       let score = 0;
       for (const kw of currentKeywords) {
@@ -440,31 +448,72 @@ export default function WatchPage() {
     );
   }
 
-  if (state === 'auth') {
+  if (state === 'deleted') {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#0a0015,#18002e)', color: '#fff', textAlign: 'center', padding: 24 }}>
-        <div style={{ fontSize: 56, marginBottom: 16 }}>🔒</div>
-        <h1 style={{ fontSize: 26, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Members Only</h1>
-        <p style={{ color: 'rgba(255,255,255,.6)', marginBottom: 28, maxWidth: 420 }}>This exclusive video is available for DesiHawas registered members. Sign in or create a free account to watch.</p>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <Link href={`/login?redirect=/watch/${encodedVideoId}`} style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Login to Watch</Link>
-          <Link href="/register" style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Create Free Account</Link>
+        <div style={{ fontSize: 56, marginBottom: 16 }}>🚫</div>
+        <h1 style={{ fontSize: 24, fontWeight: 900, marginBottom: 10 }}>Video Unavailable</h1>
+        <p style={{ color: 'rgba(255,255,255,.6)', marginBottom: 24, maxWidth: 400 }}>This video has been removed or replaced.</p>
+        <Link href="/gallery" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>← Back to Gallery</Link>
+      </div>
+    );
+  }
+
+  if (state === 'auth') {
+    const gLimit = viewInfo?.limit ?? 2;
+    const uLimit = viewInfo?.userLimit ?? 5;
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#0a0015,#18002e)', color: '#fff', textAlign: 'center', padding: 24 }}>
+        <div style={{ fontSize: 56, marginBottom: 14 }}>🔒</div>
+        <h1 style={{ fontSize: 25, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+          {viewInfo?.code === 'GUEST_LIMIT_REACHED' ? `Guest Free Limit Reached (${gLimit}/${gLimit})` : 'Login to Continue Watching'}
+        </h1>
+        <p style={{ color: 'rgba(255,255,255,.72)', marginBottom: 14, maxWidth: 440, lineHeight: 1.6, fontSize: 14 }}>
+          {viewInfo?.code === 'GUEST_LIMIT_REACHED'
+            ? <>You&apos;ve watched your <strong style={{ color: '#f59e0b' }}>{gLimit} free guest videos</strong> on this network/device.{viewInfo?.resetLabel ? <> Guest quota resets in <strong style={{ color: '#4ade80' }}>{viewInfo.resetLabel}</strong>.</> : ''}</>
+            : 'Sign in or create a free account to watch more exclusive videos.'}
+        </p>
+        <div style={{ maxWidth: 420, width: '100%', background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 14, padding: '12px 16px', marginBottom: 22, fontSize: 13, color: 'rgba(255,255,255,.82)', textAlign: 'left', lineHeight: 1.65 }}>
+          <div>✅ <strong>Free Account:</strong> Watch <strong>{uLimit} videos every 24h</strong> + Bookmarks</div>
+          <div>👑 <strong>VIP Premium (₹100):</strong> <strong>Unlimited streaming</strong>, 40%+ VIP collection, Downloads &amp; Zero Ads</div>
         </div>
-        <Link href="/gallery" style={{ marginTop: 24, color: 'rgba(255,255,255,.4)', fontSize: 13, textDecoration: 'none' }}>← Back to Gallery</Link>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <Link href="/register" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15 }}>🚀 Create Free Account ({uLimit}/day)</Link>
+          <Link href={`/login?redirect=/watch/${encodedVideoId}`} style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>🔑 Login</Link>
+        </div>
+        <Link href="/premium" style={{ marginTop: 14, padding: '10px 22px', borderRadius: 10, border: '1px solid rgba(245,158,11,.4)', background: 'rgba(245,158,11,.12)', color: '#fbbf24', fontWeight: 800, textDecoration: 'none', fontSize: 13 }}>💎 Or Go VIP Unlimited (₹5/day) →</Link>
+        <Link href="/gallery" style={{ marginTop: 18, color: 'rgba(255,255,255,.45)', fontSize: 13, textDecoration: 'none' }}>← Back to Gallery</Link>
       </div>
     );
   }
 
   if (state === 'limit') {
+    const lim = viewInfo?.limit ?? 5;
+    const resetText = viewInfo?.resetLabel || (viewInfo?.hoursLeft ? `${viewInfo.hoursLeft}h` : '24h');
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#0a0015,#18002e)', color: '#fff', textAlign: 'center', padding: 24 }}>
-        <div style={{ fontSize: 56, marginBottom: 16 }}>💎</div>
-        <h1 style={{ fontSize: 26, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Daily Limit Reached</h1>
-        <p style={{ color: 'rgba(255,255,255,.6)', marginBottom: 8, maxWidth: 420 }}>You have used all {viewInfo?.limit ?? 5} free videos today.{viewInfo?.hoursLeft ? ` Resets in ${viewInfo.hoursLeft}h.` : ''}</p>
-        <p style={{ color: 'rgba(255,255,255,.4)', fontSize: 13, marginBottom: 26, maxWidth: 380 }}>Upgrade to Premium for unlimited access to all 20,000+ exclusive videos!</p>
+        <div style={{ fontSize: 56, marginBottom: 14 }}>⏳</div>
+        <h1 style={{ fontSize: 26, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
+          24h Free Watch Limit Reached ({lim}/{lim})
+        </h1>
+        <p style={{ color: 'rgba(255,255,255,.72)', marginBottom: 10, maxWidth: 440, lineHeight: 1.6 }}>
+          {viewInfo?.limitMsg
+            ? viewInfo.limitMsg
+            : <>You have watched all <strong>{lim} free videos</strong> allowed per 24 hours on this account &amp; IP.</>}
+        </p>
+        <div style={{ padding: '10px 18px', borderRadius: 999, background: 'rgba(74,222,128,.12)', border: '1px solid rgba(74,222,128,.3)', color: '#4ade80', fontWeight: 800, fontSize: 13, marginBottom: 18 }}>
+          🔄 After 24h ({resetText} remaining) you can watch {lim} more free videos again!
+        </div>
+        <div style={{ maxWidth: 420, width: '100%', background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.3)', borderRadius: 16, padding: '14px 18px', marginBottom: 22, fontSize: 13, color: 'rgba(255,255,255,.82)', textAlign: 'left', lineHeight: 1.7 }}>
+          <div style={{ fontWeight: 800, color: '#fbbf24', marginBottom: 4 }}>👑 Why upgrade to VIP Premium?</div>
+          <div>• Unlimited videos 24/7 — never wait for timer resets</div>
+          <div>• Instant unlock of all 40%+ VIP Exclusive &amp; Insta Viral clips</div>
+          <div>• Offline HD downloads + Zero Ads · Starts at ₹100 (₹5/day)</div>
+        </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <Link href="/premium" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>🚀 Get Premium</Link>
-          <Link href="/gallery" style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Back to Gallery</Link>
+          <Link href="/premium" style={{ padding: '13px 28px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15, boxShadow: '0 8px 25px rgba(236,72,153,.35)' }}>🚀 Unlock Unlimited VIP (from ₹59)</Link>
+          <Link href="/gallery?view=profile" style={{ padding: '13px 22px', background: 'rgba(139,92,246,.16)', border: '1px solid rgba(139,92,246,.35)', borderRadius: 12, color: '#c4b5fd', fontWeight: 700, textDecoration: 'none', fontSize: 14 }}>🎁 Invite 2 Friends = 10/Day</Link>
+          <Link href="/gallery" style={{ padding: '13px 24px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Back to Gallery</Link>
         </div>
       </div>
     );
@@ -653,8 +702,8 @@ export default function WatchPage() {
               <span className="vip-badge-pill premium-pill">👑 {viewInfo?.plan || 'VIP Premium'}</span>
             ) : user ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="views-badge">
-                  Free ({(viewInfo?.viewsToday ?? viewInfo?.count) ?? 0}/{viewInfo?.limit ?? 5})
+                <span className="views-badge" title={viewInfo?.resetLabel ? `Resets in ${viewInfo.resetLabel}` : 'Rolling 24h free quota'}>
+                  {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 5) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 5} free left today
                 </span>
                 <Link href="/premium" className="vip-btn">
                   🚀 Upgrade
@@ -662,6 +711,9 @@ export default function WatchPage() {
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className="views-badge" title={viewInfo?.resetLabel ? `Resets in ${viewInfo.resetLabel}` : 'Guest 24h limit'}>
+                  {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 2) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 2} free left
+                </span>
                 <Link href={`/login?redirect=/watch/${encodedVideoId}`} className="vip-btn" style={{ padding: '6px 12px', fontSize: 12 }}>
                   Login
                 </Link>
@@ -959,7 +1011,7 @@ export default function WatchPage() {
                   title={allTitles[String(relId)] || (user?.role === 'admin' || user?.role === 'advisor' ? `Exclusive Video #${relId}` : 'Exclusive DesiHawas Video')}
                   thumbSrc={thumbSrc}
                   user={user}
-                  isPremiumVideo={premiumVideoIds.has(Number(relId))}
+                  isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
                   activePreviewId={activeRelatedPreviewId}
                   setActivePreviewId={setActiveRelatedPreviewId}
                   onOpen={handleOpenRelated}
@@ -2223,55 +2275,68 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
   const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
   const hoverTimer = useRef(null);
   const touchStartTimeRef = useRef(0);
+  const touchStartPosRef = useRef({ x: 0, y: 0 });
   const touchMovedRef = useRef(false);
   const canvasRef = useRef(null);
   const animRef = useRef(null);
   const videoObjRef = useRef(null);
+  const touchVideoRef = useRef(null);
+
+  useEffect(() => {
+    if (isHovered && isTouchDevice && touchVideoRef.current) {
+      const vidEl = touchVideoRef.current;
+      vidEl.muted = true;
+      vidEl.play().catch(() => {});
+    }
+  }, [isHovered, isTouchDevice]);
 
   const handleMouseEnter = () => {
+    if (isTouchDevice) return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     hoverTimer.current = setTimeout(() => {
       if (setActivePreviewId) setActivePreviewId(relId);
-    }, 20); // 20ms ultra-fast hover response
+    }, 20);
   };
 
   const handleMouseLeave = () => {
+    if (isTouchDevice) return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     if (setActivePreviewId && activePreviewId === relId) {
       setActivePreviewId(null);
     }
   };
 
-  const handleTouchStart = () => {
+  const handleTouchStart = (e) => {
+    const t = e.touches?.[0];
     touchStartTimeRef.current = Date.now();
+    touchStartPosRef.current = { x: t?.clientX || 0, y: t?.clientY || 0 };
     touchMovedRef.current = false;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => {
-      if (setActivePreviewId) setActivePreviewId(relId);
-    }, 30);
+    // Activate ONLY this card as the single global preview on finger touch/flick
+    if (setActivePreviewId) setActivePreviewId(relId);
   };
 
-  const handleTouchMove = () => {
-    touchMovedRef.current = true;
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    if (setActivePreviewId && activePreviewId === relId) {
-      setActivePreviewId(null);
+  const handleTouchMove = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = Math.abs(t.clientX - touchStartPosRef.current.x);
+    const dy = Math.abs(t.clientY - touchStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      // Mark moved so scrolling doesn't trigger navigation, while KEEPING the preview playing!
+      touchMovedRef.current = true;
     }
   };
 
   const handleTouchEnd = () => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    if (touchMovedRef.current) {
-      if (setActivePreviewId && activePreviewId === relId) {
-        setActivePreviewId(null);
-      }
-    }
+    // Keep preview running until user flicks/taps another video
   };
 
   const handleCardClick = (e) => {
     const holdDuration = Date.now() - touchStartTimeRef.current;
-    if (touchStartTimeRef.current > 0 && holdDuration > 250 && !touchMovedRef.current) {
+    if (touchMovedRef.current || (touchStartTimeRef.current > 0 && holdDuration > 350)) {
       touchStartTimeRef.current = 0;
+      touchMovedRef.current = false;
       return;
     }
     touchStartTimeRef.current = 0;
@@ -2420,6 +2485,7 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
 
         {isHovered && isTouchDevice ? (
           <video
+            ref={touchVideoRef}
             src={`/api/hwasi/preview/${relId}`}
             autoPlay
             muted
@@ -2427,6 +2493,7 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
             playsInline
             webkit-playsinline="true"
             preload="auto"
+            onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
             style={{
               position: 'absolute',
               inset: 0,

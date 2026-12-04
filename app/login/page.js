@@ -116,16 +116,6 @@ export default function LoginPage() {
           const userCred = await signInWithEmailAndPassword(auth, inputClean, password);
           const fbUser = userCred.user;
           fbEmailVerified = fbUser.emailVerified;
-
-          // Block unverified users from accessing protected features
-          if (!fbUser.emailVerified) {
-            setUnverifiedUser(fbUser);
-            setErrorCode('EMAIL_NOT_VERIFIED');
-            setError(`Please verify your email address before signing in. We sent a verification link to ${fbUser.email}.`);
-            setLoading(false);
-            return;
-          }
-
           idToken = await fbUser.getIdToken();
         } catch (fbErr) {
           // If not in Firebase (e.g. static admin user), fallback to local backend check

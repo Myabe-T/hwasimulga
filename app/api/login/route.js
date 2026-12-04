@@ -2,7 +2,7 @@ export const runtime = 'edge';
 
 import { SignJWT } from 'jose';
 import { NextResponse } from 'next/server';
-import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason } from '@/lib/redis';
+import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason, recordDailyLoginStreak } from '@/lib/redis';
 import { adminLookupUserByEmail, verifyFirebasePassword } from '@/lib/firebaseAdmin';
 
 const SECRET = new TextEncoder().encode(
@@ -127,7 +127,9 @@ export async function POST(req) {
     // ── 4b. Email verification check removed: instant login for all users ──
 
 
-    // ── 5. Issue JWT token ──
+    // ── 5. Record 7-Day Login Streak & Issue JWT token ──
+    const streakInfo = await recordDailyLoginStreak(user.id).catch(() => null);
+
     const token = await new SignJWT({
       sub: user.id, username: user.username,
       displayName: user.displayName, role: user.role, avatar: user.avatar,
@@ -137,11 +139,12 @@ export async function POST(req) {
       .setExpirationTime('7d')
       .sign(SECRET);
 
-    const payloadData = await encryptPayload({ ok: true, username: user.username, displayName: user.displayName, role: user.role, avatar: user.avatar });
+    const payloadData = await encryptPayload({ ok: true, username: user.username, displayName: user.displayName, role: user.role, avatar: user.avatar, streakInfo });
     const res = NextResponse.json(payloadData);
+    const isHttps = req.url?.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https';
     res.cookies.set('hwasi_token', token, {
-      httpOnly: true, secure: true,
-      sameSite: 'strict', maxAge: 60 * 60 * 24 * 7, path: '/'
+      httpOnly: true, secure: Boolean(isHttps),
+      sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/'
     });
     return res;
   } catch (e) {

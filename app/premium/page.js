@@ -36,6 +36,7 @@ function formatUsedAt(val) {
 }
 
 const PLAN_META = {
+  trial: { icon:'🔥', color:'#ec4899', glow:'rgba(236,72,153,0.5)', features:['Unlimited videos for 7 days','HD streaming up to 1080p','Zero Ads + All 40% VIP clips','Download videos offline'] },
   basic: { icon:'⚡', color:'#7c3aed', glow:'rgba(124,58,237,0.5)', features:['Unlimited videos all day','HD streaming up to 1080p','Download videos to device','Full watch history'] },
   plus:  { icon:'🚀', color:'#0ea5e9', glow:'rgba(14,165,233,0.5)',  features:['Everything in Basic','Access to newest uploads first','Priority playback speed','Extended HD 1440p quality'], popular:true },
   pro:   { icon:'👑', color:'#f59e0b', glow:'rgba(245,158,11,0.5)',  features:['Everything in Plus','2 years unlimited access','VIP support line','Exclusive members-only content'] },

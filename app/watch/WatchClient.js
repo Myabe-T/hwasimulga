@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { getLightFingerprint } from '@/lib/clientFp';
 
 export default function WatchClient({ shareToken }) {
   const [status, setStatus] = useState('loading');
@@ -15,7 +16,7 @@ export default function WatchClient({ shareToken }) {
         const res = await fetch('/api/hwasi/watch-shared', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ shareToken }),
+          body: JSON.stringify({ shareToken, fingerprint: getLightFingerprint() }),
         });
 
         let data;
@@ -30,7 +31,7 @@ export default function WatchClient({ shareToken }) {
           }
         } catch { data = {}; }
 
-        if (res.status === 401 || data.code === 'LOGIN_REQUIRED') { setStatus('login'); return; }
+        if (res.status === 401 || data.code === 'LOGIN_REQUIRED' || data.code === 'GUEST_LIMIT_REACHED') { setViewInfo(data); setStatus('login'); return; }
         if (!data.allowed) { setViewInfo(data); setStatus('upgrade'); return; }
         if (data.token) {
           setVideoSrc('/api/v/' + data.token);
@@ -67,42 +68,48 @@ export default function WatchClient({ shareToken }) {
     <div style={S.page}>
       <div style={S.card}>
         <div style={{ fontSize: 48, marginBottom: 12 }}>🔐</div>
-        <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>Login Required</h2>
-        <p style={{ color: 'rgba(255,255,255,.6)', fontSize: 14, marginBottom: 24 }}>Please log in to watch this shared video.</p>
+        <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 8 }}>
+          {viewInfo?.code === 'GUEST_LIMIT_REACHED' ? `Guest Free Limit Reached (${viewInfo?.limit ?? 2}/${viewInfo?.limit ?? 2})` : 'Login Required'}
+        </h2>
+        <p style={{ color: 'rgba(255,255,255,.65)', fontSize: 14, marginBottom: 24, lineHeight: 1.6 }}>
+          {viewInfo?.code === 'GUEST_LIMIT_REACHED'
+            ? `You've used your ${viewInfo?.limit ?? 2} free guest videos in 24h${viewInfo?.resetLabel ? ` (resets in ${viewInfo.resetLabel})` : ''}. Login or register free for ${viewInfo?.userLimit ?? 5} daily videos!`
+            : 'Please log in to watch this shared video.'}
+        </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <Link href="/login" style={S.btn1}>Login</Link>
-          <Link href="/register" style={S.btn2}>Register Free</Link>
+          <Link href="/register" style={S.btn1}>Register Free ({viewInfo?.userLimit ?? 5}/day)</Link>
+          <Link href="/login" style={S.btn2}>Login</Link>
         </div>
       </div>
     </div>
   );
 
   if (status === 'upgrade') {
-    const isInstaViral = viewInfo?.code === 'INSTAVIRAL_PREMIUM_ONLY';
+    const isInstaViral = viewInfo?.code === 'INSTAVIRAL_PREMIUM_ONLY' || viewInfo?.code === 'PREMIUM_ONLY';
     return (
       <div style={S.page}>
         <div style={{ ...S.card, border: `1px solid ${isInstaViral ? 'rgba(139,92,246,.4)' : 'rgba(236,72,153,.35)'}` }}>
-          <div style={{ fontSize: 52, marginBottom: 12 }}>{isInstaViral ? '👑' : '💎'}</div>
+          <div style={{ fontSize: 52, marginBottom: 12 }}>{isInstaViral ? '👑' : '⏳'}</div>
           <h2 style={{ fontSize: 22, fontWeight: 900, marginBottom: 8, background: isInstaViral ? 'linear-gradient(to right,#c4b5fd,#8b5cf6)' : 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-            {isInstaViral ? 'Premium Only' : 'Daily Limit Reached'}
+            {isInstaViral ? 'VIP Premium Only' : '24h Daily Limit Reached'}
           </h2>
           {isInstaViral ? (
             <>
               <p style={{ color: 'rgba(255,255,255,.7)', fontSize: 15, marginBottom: 6, fontWeight: 600 }}>
-                This is an exclusive Insta Viral video 🔥
+                This is an exclusive VIP Premium video 🔥
               </p>
               <p style={{ color: 'rgba(255,255,255,.45)', fontSize: 13, marginBottom: 28 }}>
-                Insta Viral videos are only available to Premium members.<br />Upgrade now to unlock unlimited access to all premium content!
+                VIP videos are only available to Premium members.<br />Upgrade now to unlock unlimited access to all premium content!
               </p>
             </>
           ) : (
             <>
-              <p style={{ color: 'rgba(255,255,255,.6)', fontSize: 14, marginBottom: 6 }}>
-                You&apos;ve used all {viewInfo?.limit ?? 5} free videos today.
-                {viewInfo?.hoursLeft ? ` Resets in ${viewInfo.hoursLeft}h.` : ''}
+              <p style={{ color: 'rgba(255,255,255,.65)', fontSize: 14, marginBottom: 6 }}>
+                You&apos;ve watched all {viewInfo?.limit ?? 5} free videos in this 24h window.
+                {viewInfo?.resetLabel ? ` Resets in ${viewInfo.resetLabel}.` : viewInfo?.hoursLeft ? ` Resets in ${viewInfo.hoursLeft}h.` : ''}
               </p>
-              <p style={{ color: 'rgba(255,255,255,.4)', fontSize: 13, marginBottom: 28 }}>
-                Upgrade to Premium for unlimited access to all 20,000+ exclusive videos!
+              <p style={{ color: 'rgba(255,255,255,.45)', fontSize: 13, marginBottom: 28 }}>
+                Upgrade to VIP Premium for unlimited access, 40%+ locked clips &amp; offline downloads!
               </p>
             </>
           )}

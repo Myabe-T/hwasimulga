@@ -29,10 +29,12 @@ export async function GET(req, { params }) {
   }
 }
 
-// POST /api/hwasi/thumbnail/[id] — store thumbnail (base64 dataUrl from browser)
+// POST /api/hwasi/thumbnail/[id] — store thumbnail (admin/advisor only)
 export async function POST(req, { params }) {
   const session = await getSession();
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!session || !['admin', 'advisor'].includes(session.role)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   const { id } = await params;
   const body = await req.json();

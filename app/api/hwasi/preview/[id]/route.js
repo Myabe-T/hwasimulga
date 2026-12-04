@@ -1,7 +1,7 @@
 export const runtime = 'edge';
 
 import { NextResponse } from 'next/server';
-import { redis, KEYS, getPremium } from '@/lib/redis';
+import { redis, KEYS, getPremium, getVideoCdn, isVideoDeleted } from '@/lib/redis';
 import { getSession } from '@/lib/auth';
 
 // In-memory cache for instaviral curated list to eliminate 200-300ms Redis latency on preview requests
@@ -68,10 +68,16 @@ export async function GET(req, { params }) {
     }
   } catch (_) {}
 
-  // 3. Routing to correct CDN (both CDNs supported seamlessly)
-  const videoUrl = num >= 10000
-    ? `https://cdn.hindibf.com.co/${num - 10000}.mp4`
-    : `https://cdn.desimms.com.co/${num}.mp4`;
+  // 3. Check deleted & route to correct CDN via getVideoCdn
+  if (await isVideoDeleted(num).catch(() => false)) {
+    return new NextResponse('Not Found', { status: 404 });
+  }
+  const cdnInfo = await getVideoCdn(String(num)).catch(() => null);
+  const cdnId = cdnInfo?.cdnId || (num >= 10000 ? 'hindibf' : 'desimms');
+  const cdnVid = cdnInfo?.cdnVideoId || (num >= 10000 ? String(num - 10000) : String(num));
+  const videoUrl = cdnId === 'hindibf'
+    ? `https://cdn.hindibf.com.co/${cdnVid}.mp4`
+    : `https://cdn.desimms.com.co/${cdnVid}.mp4`;
 
   let range = req.headers.get('Range') || req.headers.get('range');
   

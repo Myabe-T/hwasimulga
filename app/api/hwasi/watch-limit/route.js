@@ -1,11 +1,10 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import { redis, getWatchLimitConfig } from '@/lib/redis';
+import { decryptPayload, encryptPayload } from '@/lib/crypto';
 
 const SECRET = new TextEncoder().encode(process.env.JWT_SECRET || 'hwasimulga-super-secret-key-2024');
-
-import { redis } from '@/lib/redis';
-async function getRedis() { return redis; }
 
 async function getUser(req) {
   const cookie = req.cookies.get('hwasi_token');
@@ -13,36 +12,43 @@ async function getUser(req) {
   try { const { payload } = await jwtVerify(cookie.value, SECRET); return payload; } catch { return null; }
 }
 
-// GET — public: return current watch limit + message
+// GET — public: return current watch limit config (guestLimit + user limit + message)
 export async function GET() {
   try {
-    const redis = await getRedis();
-    const [limit, msg] = await Promise.all([
-      redis.get('hwasi:watch_limit'),
-      redis.get('hwasi:watch_limit_msg'),
-    ]);
-    return NextResponse.json({ ok: true, limit: limit ? Number(limit) : 5, msg: msg || '' });
+    const cfg = await getWatchLimitConfig();
+    return NextResponse.json({
+      ok: true,
+      limit: cfg.userLimit,
+      guestLimit: cfg.guestLimit,
+      msg: cfg.limitMsg,
+    });
   } catch {
-    return NextResponse.json({ ok: true, limit: 5, msg: '' });
+    return NextResponse.json({ ok: true, limit: 5, guestLimit: 2, msg: '' });
   }
 }
 
-// PUT — admin only: set watch limit + optional message
+// PUT — admin only: set free user limit, guest limit + optional message
 export async function PUT(req) {
   const user = await getUser(req);
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (user.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  if (!user) return NextResponse.json(await encryptPayload({ error: 'Unauthorized' }), { status: 401 });
+  if (user.role !== 'admin') return NextResponse.json(await encryptPayload({ error: 'Forbidden' }), { status: 403 });
   try {
-    const { limit, msg } = await req.json();
-    const redis = await getRedis();
+    const raw = await req.json();
+    const body = (raw && raw.cipher && raw.iv) ? ((await decryptPayload(raw.cipher, raw.iv)) || {}) : raw;
+    const { limit, guestLimit, msg } = body;
+
     const validLimit = Math.max(1, Math.min(999, Number(limit) || 5));
-    await redis.set('hwasi:watch_limit', String(validLimit));
-    if (msg && msg.trim()) {
-      await redis.set('hwasi:watch_limit_msg', msg.trim());
-    } else {
-      await redis.del('hwasi:watch_limit_msg');
-    }
-    return NextResponse.json({ ok: true, limit: validLimit, msg: msg?.trim() || '' });
+    const validGuestLimit = Math.max(1, Math.min(999, Number(guestLimit) || 2));
+
+    await Promise.all([
+      redis.set('hwasi:watch_limit', String(validLimit)),
+      redis.set('hwasi:guest_watch_limit', String(validGuestLimit)),
+      msg && msg.trim()
+        ? redis.set('hwasi:watch_limit_msg', msg.trim())
+        : redis.del('hwasi:watch_limit_msg'),
+    ]);
+
+    return NextResponse.json({ ok: true, limit: validLimit, guestLimit: validGuestLimit, msg: msg?.trim() || '' });
   } catch (e) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 });
   }

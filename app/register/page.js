@@ -32,7 +32,7 @@ function emailOk(email) {
 
 export default function RegisterPage() {
   const [step, setStep]         = useState(1); // 1=form, 2=verify_email_sent, 3=done
-  const [form, setForm]         = useState({ username: '', email: '', password: '', displayName: '' });
+  const [form, setForm]         = useState({ username: '', email: '', password: '', displayName: '', referralCode: '' });
   const [err, setErr]           = useState('');
   const [info, setInfo]         = useState('');
   const [loading, setLoading]   = useState(false);
@@ -66,6 +66,15 @@ export default function RegisterPage() {
   }
 
   useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const refParam = (sp.get('ref') || localStorage.getItem('dh_ref') || '').trim().toUpperCase();
+      if (refParam) {
+        localStorage.setItem('dh_ref', refParam);
+        setForm(p => ({ ...p, referralCode: refParam }));
+      }
+    } catch {}
+
     secureFetch('/api/verify').then(r => r.json()).then(d => {
       if (d.auth) window.location.href = '/gallery';
     }).catch(() => {});
@@ -171,6 +180,7 @@ export default function RegisterPage() {
           email: form.email.trim().toLowerCase(),
           password: form.password,
           displayName: form.displayName || form.username,
+          referralCode: form.referralCode?.trim()?.toUpperCase() || '',
           firebaseUid: fbUser?.uid || null,
           emailVerified: true,
         }),
@@ -359,6 +369,24 @@ export default function RegisterPage() {
                     <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: /[A-Z]/.test(form.password) ? 'rgba(34,197,94,.2)' : 'rgba(255,255,255,.07)', color: /[A-Z]/.test(form.password) ? '#4ade80' : 'rgba(255,255,255,.4)' }}>✓ A-Z</span>
                     <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: /\d/.test(form.password) ? 'rgba(34,197,94,.2)' : 'rgba(255,255,255,.07)', color: /\d/.test(form.password) ? '#4ade80' : 'rgba(255,255,255,.4)' }}>✓ 0-9</span>
                     <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`]/.test(form.password) ? 'rgba(34,197,94,.2)' : 'rgba(255,255,255,.07)', color: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`]/.test(form.password) ? '#4ade80' : 'rgba(255,255,255,.4)' }}>✓ Symbol (!@#...)</span>
+                  </div>
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label}>
+                    Referral Code <span style={{ color: 'rgba(255,255,255,.4)', fontSize: 11 }}>(Optional)</span>
+                  </label>
+                  <div className={styles.inputWrap}>
+                    <svg className={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/>
+                    </svg>
+                    <input
+                      className={`input ${styles.input}`}
+                      type="text"
+                      placeholder="e.g. DH1A2B3C"
+                      value={form.referralCode}
+                      onChange={e => setForm(p => ({ ...p, referralCode: e.target.value.toUpperCase().trim() }))}
+                    />
                   </div>
                 </div>
 

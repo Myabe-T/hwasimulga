@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { secureFetch } from '@/lib/crypto';
+import DuplicateFinderTab from '@/components/DuplicateFinderTab';
 import styles from './admin.module.css';
 
 const BOTH = ['admin', 'advisor'];
@@ -8,6 +9,8 @@ const pathToTab = {
   'dashboard': 'dashboard',
   'curated': 'curated',
   'thumbnails': 'thumbnails',
+  'duplicates': 'duplicates',
+  'duplicate-finder': 'duplicates',
   'scraper': 'scraper',
   'auto-scraper': 'scraper',
   'autoscraper': 'scraper',
@@ -34,6 +37,7 @@ const tabToPath = {
   'dashboard': 'dashboard',
   'curated': 'curated',
   'thumbnails': 'thumbnails',
+  'duplicates': 'duplicates',
   'scraper': 'auto-scraper',
   'users': 'users',
   'subscriptions': 'subscriptions',
@@ -50,6 +54,7 @@ const NAV = [
   { id: 'dashboard', icon: IconDash, label: 'Dashboard', roles: BOTH },
   { id: 'curated', icon: IconCurated, label: 'Curated', roles: BOTH },
   { id: 'thumbnails', icon: IconThumb, label: 'Thumbnails', roles: ['admin'] },
+  { id: 'duplicates', icon: IconDup, label: 'Duplicate Finder', roles: BOTH },
   { id: 'scraper', icon: IconScraper, label: 'Auto Scraper', roles: ['admin'] },
   { id: 'users', icon: IconUsers, label: 'Users', roles: BOTH },
   { id: 'subscriptions', icon: IconPremium, label: 'Subscriptions', roles: BOTH },
@@ -508,7 +513,7 @@ export default function AdminPage() {
   const [deviceMsgText, setDeviceMsgText] = useState('');
   const [deviceMsgSending, setDeviceMsgSending] = useState(false);
   // Watch limit
-  const [watchLimit, setWatchLimit] = useState({ limit: 5, msg: '' });
+  const [watchLimit, setWatchLimit] = useState({ limit: 5, guestLimit: 2, msg: '' });
   const [watchLimitSaving, setWatchLimitSaving] = useState(false);
   const [watchLimitMsg, setWatchLimitMsg] = useState('');
   // Extra CDN Sources
@@ -591,7 +596,7 @@ export default function AdminPage() {
     secureFetch('/api/hwasi/payment-settings').then(x => x.json()).then(d => { if (d.settings) setPaySettings(d.settings); }).catch(() => { });
     secureFetch('/api/hwasi/utr').then(x => x.json()).then(d => setUtrList(d.submissions || [])).catch(() => { });
     fetch('/api/hwasi/tickets').then(x => x.json()).then(d => { if (d.ok) setAdminTickets(d.tickets || []); }).catch(() => { });
-    secureFetch('/api/hwasi/watch-limit').then(x => x.json()).then(d => { if (d.ok) setWatchLimit({ limit: d.limit, msg: d.msg || '' }); }).catch(() => { });
+    secureFetch('/api/hwasi/watch-limit').then(x => x.json()).then(d => { if (d.ok) setWatchLimit({ limit: d.limit || 5, guestLimit: d.guestLimit || 2, msg: d.msg || '' }); }).catch(() => { });
     fetch('/api/hwasi/extra-cdn').then(x => x.json()).then(d => setExtraCdnSources(d.sources || [])).catch(() => { });
   }
 
@@ -1431,11 +1436,104 @@ export default function AdminPage() {
                     <input className="input" style={{ flex: 1, minWidth: 180 }} placeholder="Add video IDs: 51, 72, 88…"
                       value={curInput[type] || ''} onChange={e => setCurInput(p => ({ ...p, [type]: e.target.value }))}
                       onKeyDown={e => e.key === 'Enter' && saveCurated(type)} />
-                    <button className="btn btn-primary" onClick={() => saveCurated(type)}>Add Videos</button>
+                      <button className="btn btn-primary" onClick={() => saveCurated(type)}>Add Videos</button>
                   </div>
                 </div>
               ))}
+
+              {/* Auto-VIP 40% Lock Control */}
+              <div className={styles.card} style={{ marginBottom: 20, border: '1px solid rgba(236,72,153,.3)' }}>
+                <div className={styles.cardHeader}>
+                  <span style={{ fontSize: 24 }}>🔐</span>
+                  <div style={{ flex: 1 }}>
+                    <h3 className={styles.cardTitle}>Auto-VIP Premium Lock ({settings.autoPremiumPercent ?? 40}% Random Library Lock)</h3>
+                    <p className={styles.cardSub}>
+                      Automatically locks ~{settings.autoPremiumPercent ?? 40}% of videos across all CDNs as VIP-only (free users still see the hover/tap preview teaser to boost Paid Plan conversions!).
+                    </p>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div style={{ flex: '1 1 240px' }}>
+                    <label className={styles.fieldLabel}>
+                      Auto-VIP Percentage: <strong>{settings.autoPremiumPercent ?? 40}%</strong>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="85"
+                      step="5"
+                      value={settings.autoPremiumPercent ?? 40}
+                      onChange={e => setSettings(s => ({ ...s, autoPremiumPercent: Number(e.target.value) }))}
+                      style={{ width: '100%', accentColor: '#ec4899' }}
+                    />
+                  </div>
+                  <button
+                    className="btn btn-primary"
+                    onClick={async () => {
+                      const pct = settings.autoPremiumPercent ?? 40;
+                      const res = await secureFetch('/api/hwasi/settings', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...settings, autoPremiumPercent: pct }),
+                      });
+                      if (res.ok) {
+                        const d = await res.json();
+                        setSettings(prev => ({ ...prev, ...d }));
+                        flash(`✅ Auto-VIP lock updated to ${pct}% of library!`);
+                      } else flash('❌ Failed to save Auto-VIP setting', 'err');
+                    }}
+                  >
+                    💾 Save {settings.autoPremiumPercent ?? 40}% Lock
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={async () => {
+                      const newSeed = 'dh_' + Date.now().toString(36);
+                      const pct = settings.autoPremiumPercent ?? 40;
+                      const res = await secureFetch('/api/hwasi/settings', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...settings, autoPremiumPercent: pct, autoPremiumSeed: newSeed }),
+                      });
+                      if (res.ok) {
+                        const d = await res.json();
+                        setSettings(prev => ({ ...prev, ...d }));
+                        flash(`🔀 Reshuffled ${pct}% VIP-only video selection across all CDNs!`);
+                      } else flash('❌ Failed to reshuffle', 'err');
+                    }}
+                  >
+                    🔀 Reshuffle 40% Selection
+                  </button>
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* ══ DUPLICATE FINDER ══ */}
+          {tab === 'duplicates' && (
+            <DuplicateFinderTab
+              styles={styles}
+              flash={flash}
+              onDeleted={loadAll}
+              onPreviewVideo={async (vid) => {
+                setPreviewVideo({ id: vid, src: null, loading: true });
+                try {
+                  const res = await secureFetch('/api/hwasi/views', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ videoId: vid }),
+                  });
+                  const d = await res.json();
+                  if (d.token) {
+                    setPreviewVideo({ id: vid, src: '/api/v/' + d.token, loading: false });
+                  } else {
+                    setPreviewVideo({ id: vid, src: `/api/hwasi/preview/${vid}`, loading: false });
+                  }
+                } catch {
+                  setPreviewVideo({ id: vid, src: `/api/hwasi/preview/${vid}`, loading: false });
+                }
+              }}
+            />
           )}
 
           {/* ══ THUMBNAILS ══ */}
@@ -2780,35 +2878,40 @@ export default function AdminPage() {
                 <div className={styles.cardHeader}>
                   <span style={{ fontSize: 22 }}>👁️</span>
                   <div>
-                    <h3 className={styles.cardTitle}>Free Watch Limit</h3>
-                    <p className={styles.cardSub}>Daily free video limit for non-premium users (default: 5)</p>
+                    <h3 className={styles.cardTitle}>Daily Watch Limits (24h Rolling + IP Enforced)</h3>
+                    <p className={styles.cardSub}>Controls guest watches (default: 2) and free logged-in user watches (default: 5) every 24h across all browsers &amp; incognito</p>
                   </div>
                 </div>
                 {watchLimitMsg && <div style={{ padding: '8px 14px', borderRadius: 8, background: watchLimitMsg.includes('✅') ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', color: watchLimitMsg.includes('✅') ? '#4ade80' : '#f87171', marginBottom: 12, fontSize: 13 }}>{watchLimitMsg}</div>}
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 16 }}>
                   <div style={{ flex: '0 0 160px' }}>
-                    <label className={styles.fieldLabel}>Daily Limit (Videos)</label>
+                    <label className={styles.fieldLabel}>Guest Limit (No Login)</label>
+                    <input className="input" type="number" min="1" max="100" value={watchLimit.guestLimit ?? 2}
+                      onChange={e => setWatchLimit(p => ({ ...p, guestLimit: Number(e.target.value) }))} />
+                  </div>
+                  <div style={{ flex: '0 0 180px' }}>
+                    <label className={styles.fieldLabel}>Free User Limit (Logged In)</label>
                     <input className="input" type="number" min="1" max="100" value={watchLimit.limit}
                       onChange={e => setWatchLimit(p => ({ ...p, limit: Number(e.target.value) }))} />
                   </div>
                   <div style={{ flex: 1, minWidth: 220 }}>
                     <label className={styles.fieldLabel}>Custom Message (shown to free users when limit hit)</label>
-                    <input className="input" placeholder="e.g. 🎉 Limit increased to 10 today only! Enjoy!" value={watchLimit.msg}
+                    <input className="input" placeholder="e.g. 🎉 Daily free quota used — Upgrade to VIP for unlimited!" value={watchLimit.msg}
                       onChange={e => setWatchLimit(p => ({ ...p, msg: e.target.value }))} />
                   </div>
                 </div>
                 <p style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 16 }}>
-                  📋 Each user account gets their own daily limit (resets at midnight UTC). When they hit the limit, they see an upgrade prompt. If you set a message above, it will replace the default "upgrade" text.
+                  🛡️ Enforced on BOTH User Account and Client IP for 24 hours from first watch — switching browsers, using Incognito, or registering another free account on the same IP will still respect the daily cap and show the exact reset countdown!
                 </p>
                 <button className="btn btn-primary" disabled={watchLimitSaving} onClick={async () => {
                   setWatchLimitSaving(true); setWatchLimitMsg('');
                   const r = await fetch('/api/hwasi/watch-limit', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(watchLimit) });
                   const d = await r.json();
                   setWatchLimitSaving(false);
-                  if (d.ok) setWatchLimitMsg('✅ Watch limit saved!');
+                  if (d.ok) setWatchLimitMsg('✅ Watch limits saved!');
                   else setWatchLimitMsg('❌ Failed to save');
                   setTimeout(() => setWatchLimitMsg(''), 3000);
-                }}>📺 Save Watch Limit</button>
+                }}>📺 Save Watch Limits</button>
               </div>
             </div>
           )}
@@ -3933,6 +4036,7 @@ function IconLogout() { return <svg width="14" height="14" viewBox="0 0 24 24" f
 function IconEdit() { return <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>; }
 function IconTrash() { return <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>; }
 function IconThumb() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>; }
+function IconDup() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>; }
 function IconPremium() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>; }
 function IconFlag() { return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>; }
 

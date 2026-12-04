@@ -45,33 +45,41 @@ export default function SecurityGuard() {
     };
     document.addEventListener('keydown', handleKeyDown, true);
 
-    // 3. DevTools open detector
+    // 3. DevTools open detector (mobile-safe: ignores touch keyboards & browser toolbars)
     let detected = false;
+    const isTouchViewport = () =>
+      typeof window !== 'undefined' &&
+      ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.matchMedia?.('(pointer: coarse)')?.matches);
+
     const checkDevTools = () => {
       let open = false;
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
 
-      // Check A: Docked DevTools (threshold > 180px)
-      const widthDiff = window.outerWidth - window.innerWidth;
-      const heightDiff = window.outerHeight - window.innerHeight;
-      if (widthDiff > 180 || heightDiff > 180) {
-        open = true;
+      // Check A: Docked DevTools on desktop only (mobile soft keyboards shrink innerHeight > 250px)
+      if (!isTouchViewport() && !isTyping) {
+        const widthDiff = window.outerWidth - window.innerWidth;
+        const heightDiff = window.outerHeight - window.innerHeight;
+        if (widthDiff > 240 || heightDiff > 240) {
+          open = true;
+        }
       }
 
-      // Check B: Undocked DevTools via console getter trick
-      let getterTriggered = false;
-      const obj = {};
-      Object.defineProperty(obj, 'id', {
-        get: () => {
-          getterTriggered = true;
-          return '';
-        },
-      });
-      // Trigger console inspection evaluation
-      try {
-        console.dir(obj);
-      } catch {}
-      if (getterTriggered) {
-        open = true;
+      // Check B: Undocked DevTools via console getter trick (desktop)
+      if (!isTouchViewport()) {
+        let getterTriggered = false;
+        const obj = {};
+        Object.defineProperty(obj, 'id', {
+          get: () => {
+            getterTriggered = true;
+            return '';
+          },
+        });
+        try {
+          console.dir(obj);
+        } catch {}
+        if (getterTriggered) {
+          open = true;
+        }
       }
 
       if (open !== detected) {

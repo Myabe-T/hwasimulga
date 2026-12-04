@@ -18,16 +18,20 @@ export async function PUT(req, { params }) {
   const body = await req.json();
   const isAdmin = session?.role === 'admin';
 
-  // Only super admin ('admin' role) is permitted to modify passwords. Advisors cannot change passwords.
+  // Only super admin ('admin' role) is permitted to modify passwords or roles. Advisors cannot change passwords or elevate roles.
   if (!isAdmin) {
     delete body.password;
     delete body.passwordHash;
+    delete body.role;
   }
 
   // Try static users first
   const users = await getUsers();
   const idx = users.findIndex(u => u.id === id);
   if (idx !== -1) {
+    if (!isAdmin && ['admin', 'advisor'].includes(users[idx].role)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     if (!isAdmin || !body.password) {
       delete body.password;
     }

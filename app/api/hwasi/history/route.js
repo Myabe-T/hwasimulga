@@ -22,13 +22,10 @@ export async function POST(req) {
   const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '127.0.0.1';
   const ua = req.headers.get('user-agent') || '';
 
-  // 1. Record in real-time view counter leaderboard
-  await recordVideoView(videoId);
-
-  // 2. Track unique visitor by IP hash
+  // 1. Track unique visitor by IP hash (recordVideoView is already incremented in /api/hwasi/views on playback auth)
   await recordDailyVisitor(ip, ua);
 
-  // 3. Add to history log (both members and guests)
+  // 2. Add to history log (both members and guests)
   await addHistory({
     userId: session ? session.sub : null,
     username: session ? session.username : 'guest',

@@ -6,6 +6,7 @@ import {
   getRegUsers, saveRegUsers,
   getPendingUsers, savePendingUsers,
   getRegApprovalRequired, getUsers, getSettings,
+  linkReferredUser, ensureUserReferralCode,
 } from '@/lib/redis';
 
 const ALLOWED_DOMAINS = [
@@ -35,7 +36,7 @@ function generateId() {
 export async function POST(req) {
   try {
     const rawBody = await req.json();
-    let username, email, password, displayName;
+    let username, email, password, displayName, referralCode;
     if (rawBody.cipher && rawBody.iv) {
       const decrypted = await decryptPayload(rawBody.cipher, rawBody.iv);
       if (!decrypted) return NextResponse.json(await encryptPayload({ error: 'Decryption failed. Check AES key.' }), { status: 400 });
@@ -43,11 +44,13 @@ export async function POST(req) {
       email = decrypted.email;
       password = decrypted.password;
       displayName = decrypted.displayName;
+      referralCode = decrypted.referralCode;
     } else {
       username = rawBody.username;
       email = rawBody.email;
       password = rawBody.password;
       displayName = rawBody.displayName;
+      referralCode = rawBody.referralCode;
     }
 
     if (!username || !email || !password || !displayName || displayName.trim().length < 2)
@@ -105,9 +108,15 @@ export async function POST(req) {
       }));
     }
 
-    // Add to registered users (must verify email before login)
+    // Add to registered users (instant access, no email verification blocker)
     regUsers.push(newUser);
     await saveRegUsers(regUsers);
+
+    // Initialize own referral code & link referrer if registered via referral link/code
+    await ensureUserReferralCode(newUser.id, newUser.username).catch(() => {});
+    if (referralCode) {
+      await linkReferredUser(newUser.id, referralCode, newUser.username).catch(() => {});
+    }
 
     return NextResponse.json(await encryptPayload({
       ok: true,

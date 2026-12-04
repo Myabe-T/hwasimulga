@@ -1,7 +1,19 @@
 export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
-import { getPremium, redis, getVideoCdn, getCurated, recordVideoView, recordDailyVisitor } from '@/lib/redis';
+import {
+  getPremium,
+  getSettings,
+  getVideoCdn,
+  getCurated,
+  isVideoDeleted,
+  recordVideoView,
+  recordDailyVisitor,
+  getClientIp,
+  consumeWatchLimit,
+  getWatchWindowStatus,
+} from '@/lib/redis';
+import { isVideoPremiumLocked } from '@/lib/premiumLock';
 import { signVideoId } from '@/lib/sign';
 import { encryptPayload } from '@/lib/crypto';
 
@@ -11,6 +23,25 @@ async function getUser(req) {
   const cookie = req.cookies.get('hwasi_token');
   if (!cookie?.value) return null;
   try { const { payload } = await jwtVerify(cookie.value, SECRET); return payload; } catch { return null; }
+}
+
+function makeGuestCookieId() {
+  return 'g_' + Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function attachGuestCookie(res, req, existingCookieId, generatedId) {
+  if (existingCookieId || !generatedId) return res;
+  const isHttps = req.url?.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https';
+  res.cookies.set('hwasi_gid', generatedId, {
+    httpOnly: true,
+    secure: Boolean(isHttps),
+    sameSite: 'lax',
+    maxAge: 60 * 60 * 24 * 30,
+    path: '/',
+  });
+  return res;
 }
 
 export async function POST(req) {
@@ -29,27 +60,39 @@ export async function POST(req) {
   } catch { body = {}; }
 
   const videoId = body.videoId;
-  if (!videoId) {
-    return NextResponse.json(await encryptPayload({ error: 'Missing videoId' }), { status: 400 });
+  if (!videoId || isNaN(Number(videoId))) {
+    return NextResponse.json(await encryptPayload({ error: 'Invalid videoId' }), { status: 400 });
   }
 
-  const ip = req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '127.0.0.1';
-  const ua = req.headers.get('user-agent') || '';
+  // Block deleted videos
+  if (await isVideoDeleted(videoId).catch(() => false)) {
+    return NextResponse.json(await encryptPayload({
+      allowed: false,
+      code: 'VIDEO_DELETED',
+      error: 'This video is no longer available.',
+    }), { status: 404 });
+  }
 
-  // Check if video is marked as Premium (Insta Viral or curated Premium)
-  const curatedData = await getCurated();
-  const instaviralIds = (curatedData?.instaviral || []).map(Number);
-  const premiumIds = (curatedData?.premium || []).map(Number);
-  const isPremiumVideo = instaviralIds.includes(Number(videoId)) || premiumIds.includes(Number(videoId));
+  const ip = getClientIp(req);
+  const ua = req.headers.get('user-agent') || '';
+  const existingGid = req.cookies.get('hwasi_gid')?.value || null;
+  const guestCookieId = session ? null : (existingGid || makeGuestCookieId());
+  const fingerprint = body.fingerprint || req.headers.get('x-dh-fp') || null;
+
+  const [curatedData, settingsData] = await Promise.all([
+    getCurated().catch(() => ({})),
+    getSettings().catch(() => ({})),
+  ]);
+  const isPremiumVideo = isVideoPremiumLocked(videoId, settingsData, curatedData);
 
   // 1. Admin + Advisor always allowed
-  if (session && ['admin','advisor'].includes(session.role)) {
+  if (session && ['admin', 'advisor'].includes(session.role)) {
     const cdnInfo = await getVideoCdn(videoId);
     const token = await signVideoId(videoId, cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
     return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, token }));
   }
 
-  // 2. Active Premium Subscriber
+  // 2. Active Premium Subscriber — unlimited access
   if (session) {
     const sub = await getPremium(session.sub);
     if (sub) {
@@ -57,51 +100,102 @@ export async function POST(req) {
       const token = await signVideoId(videoId, cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
       recordVideoView(videoId).catch(() => {});
       recordDailyVisitor(ip, ua).catch(() => {});
-      return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, plan: sub.plan, expiresAt: sub.expiresAt, token }));
+      return NextResponse.json(await encryptPayload({
+        allowed: true,
+        isPremium: true,
+        plan: sub.plan,
+        expiresAt: sub.expiresAt,
+        token,
+      }));
     }
   }
 
-  // 3. Premium Video Lock: If video is Premium, non-premium members and guests are blocked
+  // 3. Premium / 40% Auto-VIP Video Lock: guests & free members are blocked before consuming free quota
   if (isPremiumVideo) {
-    return NextResponse.json(await encryptPayload({
+    const res = NextResponse.json(await encryptPayload({
       allowed: false,
       code: 'PREMIUM_ONLY',
       isPremiumOnly: true,
-      msg: '💎 Exclusive VIP Video. Upgrade to Premium to unlock!'
+      isGuest: !session,
+      msg: '💎 Exclusive VIP Video. Upgrade to Premium to unlock instantly!',
     }));
+    return attachGuestCookie(res, req, existingGid, guestCookieId);
   }
 
-  // 4. Free Video Playback (Tube site model: guests & free members watch all normal videos freely!)
+  // 4. Server-side Limit Check:
+  //    - Guest: CGNAT-safe 2-of-3 layered matching (IP + Cookie + Light Fingerprint), 2/24h rolling
+  //    - Free Logged-In User: User ID based (VPN-proof & CGNAT-safe), 5/24h (or 10/24h with 2 qualified referrals!)
+  const limitResult = await consumeWatchLimit({
+    session,
+    ip,
+    videoId,
+    guestCookieId,
+    fingerprint,
+  });
+
+  if (!limitResult.allowed) {
+    const res = NextResponse.json(await encryptPayload({
+      ...limitResult,
+      isPremium: false,
+    }));
+    return attachGuestCookie(res, req, existingGid, guestCookieId);
+  }
+
+  // Short-lived signed URL token ONLY issued AFTER limit check succeeds
   const cdnInfo = await getVideoCdn(videoId);
   const token = await signVideoId(videoId, cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
-  recordVideoView(videoId).catch(() => {});
+  if (!limitResult.alreadyWatched) {
+    recordVideoView(videoId).catch(() => {});
+  }
   recordDailyVisitor(ip, ua).catch(() => {});
 
-  return NextResponse.json(await encryptPayload({
+  const res = NextResponse.json(await encryptPayload({
+    ...limitResult,
     allowed: true,
     isGuest: !session,
     isPremium: false,
-    token
+    token,
   }));
+  return attachGuestCookie(res, req, existingGid, guestCookieId);
 }
 
 export async function GET(req) {
   const session = await getUser(req);
-  if (!session) {
-    return NextResponse.json(await encryptPayload({ allowed: true, isGuest: true, isPremium: false, limit: 9999 }));
-  }
-  if (['admin','advisor'].includes(session.role)) {
-    return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true }));
+  const ip = getClientIp(req);
+
+  if (session && ['admin', 'advisor'].includes(session.role)) {
+    return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, limit: 9999 }));
   }
 
-  const sub = await getPremium(session.sub);
-  if (sub) {
-    return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, plan: sub.plan, expiresAt: sub.expiresAt }));
+  if (session) {
+    const sub = await getPremium(session.sub);
+    if (sub) {
+      return NextResponse.json(await encryptPayload({
+        allowed: true,
+        isPremium: true,
+        plan: sub.plan,
+        expiresAt: sub.expiresAt,
+        limit: 9999,
+      }));
+    }
   }
 
-  return NextResponse.json(await encryptPayload({
-    allowed: true,
+  const existingGid = req.cookies.get('hwasi_gid')?.value || null;
+  const guestCookieId = session ? null : (existingGid || makeGuestCookieId());
+  const url = new URL(req.url);
+  const fingerprint = req.headers.get('x-dh-fp') || url.searchParams.get('fp') || null;
+
+  const windowStatus = await getWatchWindowStatus({
+    session,
+    ip,
+    guestCookieId,
+    fingerprint,
+  });
+
+  const res = NextResponse.json(await encryptPayload({
+    allowed: windowStatus.remaining > 0,
     isPremium: false,
-    limit: 9999,
+    ...windowStatus,
   }));
+  return attachGuestCookie(res, req, existingGid, guestCookieId);
 }

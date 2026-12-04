@@ -1,30 +1,15 @@
 export const runtime = 'edge';
 
-import { jwtVerify } from 'jose';
-import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-
-const SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'hwasimulga-super-secret-key-2024'
-);
+import { requireAuth } from '@/lib/auth';
 
 // CDN sources — add more here for multi-CDN support
 const CDNS = [
   { id: 'desimms', base: 'https://cdn.desimms.com.co' },
 ];
 
-async function isAuth() {
-  try {
-    const store = await cookies();
-    const token = store.get('hwasi_token')?.value;
-    if (!token) return false;
-    await jwtVerify(token, SECRET);
-    return true;
-  } catch { return false; }
-}
-
 export async function GET(req, { params }) {
-  if (!await isAuth()) return new NextResponse('Unauthorized', { status: 401 });
+  const { error, status } = await requireAuth(['admin', 'advisor']);
+  if (error) return new NextResponse(error, { status });
   
   const { id } = await params;
   // id format: desimms-51  OR  51 (defaults to desimms)
