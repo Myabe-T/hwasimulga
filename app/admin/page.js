@@ -173,6 +173,16 @@ export default function AdminPage() {
   const [scrapeImporting, setScrapeImporting] = useState(false);
   const [scrapeProgress, setScrapeProgress] = useState({ current: 0, total: 0, status: '' });
   const [scrapeLogs, setScrapeLogs] = useState([]);
+  const [cdnScanStart, setCdnScanStart] = useState('');
+  const [cdnScanEnd, setCdnScanEnd] = useState('');
+
+  // Resend Comeback Email Campaign state (Admin Subscriptions tab)
+  const [campaignTarget, setCampaignTarget] = useState('test');
+  const [campaignEmail, setCampaignEmail] = useState('');
+  const [campaignSubject, setCampaignSubject] = useState('🔥 Fresh VIP Drops on FapZora — Unlock Again From ₹59');
+  const [campaignBody, setCampaignBody] = useState('New exclusive viral & uncensored HD clips just dropped in our 60% VIP collection! Come back today with the ₹59 7-Day Trial Pass — zero ads, 1080p Full HD, and offline downloads.');
+  const [campaignSending, setCampaignSending] = useState(false);
+  const [campaignResult, setCampaignResult] = useState('');
 
   // Manual Add state
   const [manualSite, setManualSite] = useState('desimms');
@@ -289,6 +299,218 @@ export default function AdminPage() {
       setScrapeLogs(prev => [...prev, '❌ Error: ' + err.message]);
     } finally {
       setScrapeScanning(false);
+    }
+  }
+
+  async function captureStreamThumb(systemId, seekSec = 1.5) {
+    return await new Promise((resolve) => {
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      vid.crossOrigin = 'anonymous';
+      let settled = false;
+      let seekPending = false;
+      const cleanup = () => { try { vid.src = ''; vid.load(); } catch {} };
+      const capture = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const vw = vid.videoWidth || 320;
+          const vh = vid.videoHeight || 180;
+          canvas.width = 320;
+          canvas.height = 180;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#060010';
+          ctx.fillRect(0, 0, 320, 180);
+          const scale = Math.min(320 / vw, 180 / vh);
+          const drawW = Math.round(vw * scale);
+          const drawH = Math.round(vh * scale);
+          ctx.drawImage(vid, Math.round((320 - drawW) / 2), Math.round((180 - drawH) / 2), drawW, drawH);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        } catch {
+          resolve('');
+        } finally {
+          cleanup();
+        }
+      };
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (ok) capture();
+        else { cleanup(); resolve(''); }
+      };
+      vid.addEventListener('loadedmetadata', () => {
+        if (settled) return;
+        if (isFinite(vid.duration) && vid.duration > 0) {
+          seekPending = true;
+          vid.currentTime = Math.min(seekSec, vid.duration * 0.6);
+        } else {
+          finish(true);
+        }
+      }, { once: true });
+      vid.addEventListener('seeked', () => {
+        if (!seekPending) return;
+        seekPending = false;
+        finish(true);
+      }, { once: true });
+      vid.addEventListener('loadeddata', () => {
+        setTimeout(() => { if (!settled && !seekPending) finish(true); }, 50);
+      }, { once: true });
+      vid.addEventListener('error', () => finish(false), { once: true });
+      setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          if (vid.readyState >= 2) capture();
+          else { cleanup(); resolve(''); }
+        }
+      }, 10000);
+      vid.src = `/api/hwasi/thumb-stream/${systemId}`;
+    });
+  }
+
+  async function probeCdnBatches(siteKey, idList, siteNameLabel) {
+    const foundVideos = [];
+    const BATCH = 20;
+    let totalProbed = 0;
+    for (let i = 0; i < idList.length; i += BATCH) {
+      const slice = idList.slice(i, i + BATCH);
+      setScrapeLogs(prev => [...prev, `⏳ Probing CDN #${slice[0]} – #${slice[slice.length - 1]} (${slice.length} IDs)...`]);
+      const res = await fetch(`/api/hwasi/scraper?action=cdn-probe&site=${siteKey}&ids=${slice.join(',')}`);
+      const d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || 'CDN probe failed');
+      totalProbed += d.probed || slice.length;
+      for (const item of d.found || []) {
+        foundVideos.push({
+          postId: null,
+          cdnId: item.cdnId,
+          systemId: item.systemId,
+          title: item.title || `Exclusive ${siteNameLabel} Video #${item.cdnId}`,
+          thumbnail: '',
+          dataUrl: '',
+          cdnUrl: item.cdnUrl,
+          postUrl: item.cdnUrl,
+          site: siteKey,
+          hasTitle: item.hasTitle,
+          hasThumb: item.hasThumb,
+          sizeBytes: item.sizeBytes,
+        });
+      }
+      setScrapeLogs(prev => [...prev, `  ✓ Found ${d.foundCount || 0} real MP4 files (${d.notFound || 0} empty/404)`]);
+    }
+
+    // Populate list immediately, then capture crisp JPEG thumbnails 3 at a time via thumb-stream proxy
+    foundVideos.sort((a, b) => b.systemId - a.systemId);
+    setScrapeResults({
+      site: siteKey,
+      siteName: siteNameLabel,
+      scannedPosts: totalProbed,
+      newCount: foundVideos.length,
+      knownCount: Math.max(0, totalProbed - foundVideos.length),
+      newVideos: [...foundVideos],
+    });
+    if (foundVideos.length > 0) {
+      setScrapeSelected(new Set(foundVideos.map(v => v.systemId)));
+      setScrapeLogs(prev => [...prev, `📸 Capturing real frame thumbnails for ${foundVideos.length} videos...`]);
+      const CONC = 3;
+      let idx = 0;
+      async function worker() {
+        while (idx < foundVideos.length) {
+          const cur = idx++;
+          const target = foundVideos[cur];
+          const dataUrl = await captureStreamThumb(target.systemId, 1.5);
+          if (dataUrl) {
+            target.dataUrl = dataUrl;
+            target.thumbnail = dataUrl;
+            setScrapeResults(prev => prev ? { ...prev, newVideos: [...foundVideos] } : prev);
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(CONC, foundVideos.length) }, () => worker()));
+      setScrapeLogs(prev => [...prev, `✅ Thumbnail capture finished for ${foundVideos.length} videos! Click Import Selected to save all.`]);
+    }
+    return foundVideos;
+  }
+
+  async function runDirectCdnScan() {
+    const startNum = parseInt(cdnScanStart, 10);
+    const endNum = parseInt(cdnScanEnd, 10);
+    if (!startNum || !endNum || endNum < startNum || endNum - startNum > 500) {
+      flash('⚠️ Enter a valid CDN Start # and End # (max 500 IDs per scan)', 'err');
+      return;
+    }
+    const label = scrapeSite === 'hindibf' ? 'HindiBF' : 'DesiMMS';
+    setScrapeScanning(true);
+    setScrapeResults(null);
+    setScrapeSelected(new Set());
+    setScrapeLogs([`🚀 Direct CDN Scan for ${label}: CDN #${startNum} – #${endNum}...`]);
+    try {
+      const idList = Array.from({ length: endNum - startNum + 1 }, (_, k) => startNum + k);
+      const found = await probeCdnBatches(scrapeSite, idList, label);
+      if (found.length > 0) flash(`🎉 Found ${found.length} real MP4 videos on ${label} CDN!`);
+      else flash(`ℹ️ No MP4 videos found on ${label} between #${startNum} and #${endNum}.`);
+    } catch (err) {
+      flash('❌ Direct CDN scan failed: ' + err.message, 'err');
+      setScrapeLogs(prev => [...prev, '❌ Error: ' + err.message]);
+    } finally {
+      setScrapeScanning(false);
+    }
+  }
+
+  async function runMissingGapsScan() {
+    const label = scrapeSite === 'hindibf' ? 'HindiBF' : 'DesiMMS';
+    setScrapeScanning(true);
+    setScrapeResults(null);
+    setScrapeSelected(new Set());
+    setScrapeLogs([`🔎 Scanning Redis database for missing/incomplete IDs in ${label}...`]);
+    try {
+      const gRes = await fetch(`/api/hwasi/scraper?action=gaps&site=${scrapeSite}`);
+      const gData = await gRes.json();
+      if (!gRes.ok || gData.error) throw new Error(gData.error || 'Gap check failed');
+      const missingList = (gData.missing || []).map(m => m.cdnId).slice(0, 300);
+      setScrapeLogs(prev => [...prev, `📊 Checked ${gData.rangesChecked?.map(r => `#${r.start}-#${r.end}`).join(', ')} → ${gData.missingCount} missing Title/Thumb IDs found.`]);
+      if (missingList.length === 0) {
+        setScrapeResults({ site: scrapeSite, siteName: label, scannedPosts: 0, newCount: 0, knownCount: 0, newVideos: [] });
+        flash(`✅ Zero missing gaps in ${label} current ranges!`);
+        return;
+      }
+      const found = await probeCdnBatches(scrapeSite, missingList, label);
+      flash(found.length > 0 ? `🎉 Recovered ${found.length} missing ${label} videos!` : `ℹ️ Checked ${missingList.length} gaps — none hosted on CDN.`);
+    } catch (err) {
+      flash('❌ Gap scan error: ' + err.message, 'err');
+      setScrapeLogs(prev => [...prev, '❌ Error: ' + err.message]);
+    } finally {
+      setScrapeScanning(false);
+    }
+  }
+
+  async function runEmailCampaign() {
+    setCampaignSending(true);
+    setCampaignResult('');
+    try {
+      const res = await fetch('/api/hwasi/send-campaign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target: campaignTarget,
+          testEmail: campaignEmail,
+          subject: campaignSubject,
+          message: campaignBody,
+        }),
+      });
+      const d = await res.json();
+      if (res.ok && d.ok) {
+        const msg = `✅ Sent ${d.sent} email(s) via vip@fapzora.com${d.failed ? ` (${d.failed} failed)` : ''}!`;
+        setCampaignResult(msg);
+        flash(msg);
+      } else {
+        const errMsg = `❌ ${d.error || 'Failed to send campaign'}`;
+        setCampaignResult(errMsg);
+        flash(errMsg, 'err');
+      }
+    } catch (e) {
+      setCampaignResult('❌ Network error sending email');
+    } finally {
+      setCampaignSending(false);
     }
   }
 
@@ -2022,6 +2244,51 @@ export default function AdminPage() {
                 </div>
               </>)} {/* end admin-only section */}
 
+              {/* ── VIP Drops & Comeback Email Campaign (Resend) ── */}
+              {user.role === 'admin' && (
+                <div className={styles.card} style={{ marginTop: 20, border: '1px solid rgba(250,204,21,.28)' }}>
+                  <div className={styles.cardHeader}>
+                    <span style={{ fontSize: 22 }}>✉️</span>
+                    <div>
+                      <h3 className={styles.cardTitle}>VIP Comeback &amp; Recent Drops Email (Resend)</h3>
+                      <p className={styles.cardSub}>Send branded &ldquo;New VIP Drops / ₹59 Trial Pass&rdquo; comeback reminders from <code>vip@fapzora.com</code>.</p>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12, marginBottom: 12 }}>
+                    <div>
+                      <label className={styles.fieldLabel}>Audience</label>
+                      <select className="input" value={campaignTarget} onChange={e => setCampaignTarget(e.target.value)}>
+                        <option value="test">🧪 Single Test Email</option>
+                        <option value="expired_vip">⏳ Expired VIP / Trial Users (up to 25/batch)</option>
+                        <option value="all_non_vip">👥 All Non-VIP Users with Email (up to 25/batch)</option>
+                      </select>
+                    </div>
+                    {campaignTarget === 'test' && (
+                      <div>
+                        <label className={styles.fieldLabel}>Test Recipient Email</label>
+                        <input className="input" type="email" placeholder="you@example.com" value={campaignEmail} onChange={e => setCampaignEmail(e.target.value)} />
+                      </div>
+                    )}
+                    <div>
+                      <label className={styles.fieldLabel}>Email Subject</label>
+                      <input className="input" value={campaignSubject} onChange={e => setCampaignSubject(e.target.value)} />
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: 12 }}>
+                    <label className={styles.fieldLabel}>Teaser Message</label>
+                    <textarea className="input" rows={2} value={campaignBody} onChange={e => setCampaignBody(e.target.value)} style={{ resize: 'vertical' }} />
+                  </div>
+                  {campaignResult && (
+                    <div style={{ marginBottom: 10, padding: '8px 12px', borderRadius: 8, fontSize: 13, background: campaignResult.includes('✅') ? 'rgba(34,197,94,.12)' : 'rgba(239,68,68,.12)', color: campaignResult.includes('✅') ? '#4ade80' : '#f87171' }}>
+                      {campaignResult}
+                    </div>
+                  )}
+                  <button className="btn btn-primary" disabled={campaignSending} onClick={runEmailCampaign}>
+                    {campaignSending ? '⏳ Sending via Resend…' : '🚀 Send VIP Campaign Email'}
+                  </button>
+                </div>
+              )}
+
             </div>
           )}
 
@@ -2124,7 +2391,78 @@ export default function AdminPage() {
                 </div>
 
                 <div className={styles.infoBox}>
-                  <strong>How this works:</strong> Clicking "Scan for New Videos" queries the WordPress REST API directly, compares each post against the Redis database, and automatically skips any video you already have. When new videos are found, clicking "Import to Redis" downloads the thumbnails, converts them to base64 JPEG, saves the titles, maps CDN routing, and automatically bumps your gallery range!
+                  <strong>Why WordPress Scan can miss some numbers:</strong> The CDN often hosts direct MP4 files (like DesiMMS <code>#2561–#2779</code>, <code>#1269–#1287</code>, or HindiBF <code>#824–#852</code>) without WordPress posts. Use the <strong>Direct CDN &amp; Gap Scanner</strong> below to catch 100% of them!
+                </div>
+              </div>
+
+              {/* Card 1B: Direct CDN Sequential & Missing-Gap Scanner */}
+              <div className={styles.card} style={{ marginBottom: 20, border: '1px solid rgba(250,204,21,.28)' }}>
+                <div className={styles.cardHeader}>
+                  <span style={{ fontSize: 24 }}>⚡</span>
+                  <div style={{ flex: 1 }}>
+                    <h3 className={styles.cardTitle}>Direct CDN Range &amp; Missing-Gap Scanner (Zero Skips)</h3>
+                    <p className={styles.cardSub}>
+                      Probes <code>cdn.desimms.com.co</code> or <code>cdn.hindibf.com.co</code> directly by video number (just like your standalone HTML gallery), auto-captures real frame thumbnails, and fixes any skipped sequences!
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
+                  <div style={{ width: 140 }}>
+                    <label className={styles.fieldLabel}>CDN Start #</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="input"
+                      placeholder={scrapeSite === 'hindibf' ? '824' : '2561'}
+                      value={cdnScanStart}
+                      onChange={e => setCdnScanStart(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ width: 140 }}>
+                    <label className={styles.fieldLabel}>CDN End #</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="input"
+                      placeholder={scrapeSite === 'hindibf' ? '880' : '2800'}
+                      value={cdnScanEnd}
+                      onChange={e => setCdnScanEnd(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    className="btn btn-primary"
+                    disabled={scrapeScanning || scrapeImporting}
+                    onClick={runDirectCdnScan}
+                  >
+                    {scrapeScanning ? '⏳ Probing CDN…' : '⚡ Scan CDN Range'}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    disabled={scrapeScanning || scrapeImporting}
+                    onClick={runMissingGapsScan}
+                    title="Find any IDs inside your current ranges that are missing a title or thumbnail"
+                  >
+                    🔍 Find &amp; Recover Missing Gaps
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                  <span style={{ color: 'var(--text3)', alignSelf: 'center' }}>Quick Presets:</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setScrapeSite('desimms'); setCdnScanStart(String((settings.end || 1268) + 1)); setCdnScanEnd(String((settings.end || 1268) + 80)); }}>
+                    DesiMMS Next (+80 from #{settings.end || 1268})
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setScrapeSite('desimms'); setCdnScanStart('2500'); setCdnScanEnd('2800'); }}>
+                    DesiMMS 2500–2800 Batch
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                    const hEnd = (settings.extraRanges?.find(r => r.cdnId === 'hindibf' || r.start >= 10000)?.end || 10823) - 10000;
+                    setScrapeSite('hindibf');
+                    setCdnScanStart(String(hEnd + 1));
+                    setCdnScanEnd(String(hEnd + 60));
+                  }}>
+                    HindiBF Next (+60 after #{((settings.extraRanges?.find(r => r.cdnId === 'hindibf' || r.start >= 10000)?.end || 10823) - 10000)})
+                  </button>
                 </div>
               </div>
 
@@ -3650,6 +3988,42 @@ export default function AdminPage() {
                   {(settings.extraRanges || []).map((r, i) => (
                     <InfoRow key={i} label={`Extra Range #${i+1}`} value={`#${r.start} – #${r.end} (${r.end - r.start + 1} videos)`} />
                   ))}
+                </div>
+              </div>
+
+              {/* ── Referral System ON / OFF Toggle ── */}
+              <div className={styles.card} style={{ marginTop: 20 }}>
+                <div className={styles.cardHeader}>
+                  <span style={{ fontSize: 22 }}>🎁</span>
+                  <div style={{ flex: 1 }}>
+                    <h3 className={styles.cardTitle}>Referral Program Control</h3>
+                    <p className={styles.cardSub}>Turn the &ldquo;Refer 2 Friends = 10 Videos/Day&rdquo; bonus ON or OFF for all users.</p>
+                  </div>
+                  <button
+                    className={settings.referralsEnabled ? 'btn btn-primary' : 'btn btn-ghost'}
+                    style={{
+                      background: settings.referralsEnabled ? 'linear-gradient(135deg,#10b981,#059669)' : 'rgba(239,68,68,.16)',
+                      color: settings.referralsEnabled ? '#fff' : '#fca5a5',
+                      border: settings.referralsEnabled ? 'none' : '1px solid rgba(239,68,68,.35)',
+                      fontWeight: 800,
+                      padding: '8px 18px',
+                    }}
+                    onClick={async () => {
+                      const nextVal = !settings.referralsEnabled;
+                      const res = await secureFetch('/api/hwasi/settings', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...settings, referralsEnabled: nextVal }),
+                      });
+                      if (res.ok) {
+                        const d = await res.json();
+                        setSettings(prev => ({ ...prev, ...d }));
+                        flash(nextVal ? '✅ Referral program turned ON!' : '⏸ Referral program turned OFF for users.');
+                      } else flash('❌ Failed to update referral toggle', 'err');
+                    }}
+                  >
+                    {settings.referralsEnabled ? '🟢 Referrals: ON (Click to Turn OFF)' : '🔴 Referrals: OFF (Click to Turn ON)'}
+                  </button>
                 </div>
               </div>
 

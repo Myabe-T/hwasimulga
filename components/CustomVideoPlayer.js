@@ -58,11 +58,13 @@ export default function CustomVideoPlayer({
   const rippleTimerRef = useRef(null);
   const [seekRipple, setSeekRipple] = useState(null); // { side: 'left' | 'right', seconds: 10, key: 123 }
 
-  // Quality states
+  // Quality & VIP conversion nudge states
   const [nativeQuality, setNativeQuality] = useState(1080);
   const [selectedQuality, setSelectedQuality] = useState('auto');
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const [qualityToast, setQualityToast] = useState('');
+  const [vipQualityPrompt, setVipQualityPrompt] = useState(false);
+  const [showPreRollNudge, setShowPreRollNudge] = useState(false);
 
   // Controls auto-hide
   const triggerShowControls = useCallback(() => {
@@ -98,13 +100,24 @@ export default function CustomVideoPlayer({
     triggerShowControls();
   }, [triggerShowControls]);
 
-  // Auto-play when new src arrives
+  // Auto-play when new src arrives + show 5s VIP Unlock Nudge for free viewers
   useEffect(() => {
     if (!videoRef.current || !src) return;
-    if (autoPlay) {
-      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+    setVipQualityPrompt(false);
+    if (!isPremium) {
+      setShowPreRollNudge(true);
+      const t = setTimeout(() => setShowPreRollNudge(false), 6000);
+      if (autoPlay) {
+        videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+      }
+      return () => clearTimeout(t);
+    } else {
+      setShowPreRollNudge(false);
+      if (autoPlay) {
+        videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+      }
     }
-  }, [src, autoPlay]);
+  }, [src, autoPlay, isPremium]);
 
   // Keyboard controls
   useEffect(() => {
@@ -400,12 +413,20 @@ export default function CustomVideoPlayer({
   ];
 
   const maxRes = Math.max(nativeQuality, 480);
+  const freeMaxRes = Math.min(maxRes, 480);
   const availableQualities = allQualitySteps.filter(q => q.res <= maxRes);
 
   const handleSelectQuality = (res) => {
+    if (!isPremium && typeof res === 'number' && res >= 720) {
+      setShowQualityMenu(false);
+      setVipQualityPrompt(true);
+      return;
+    }
     setSelectedQuality(res);
     setShowQualityMenu(false);
-    const label = res === 'auto' ? `Auto (${maxRes}p)` : `${res}p`;
+    const label = res === 'auto'
+      ? (isPremium ? `Auto (${maxRes}p FHD)` : `Auto (${freeMaxRes}p Free)`)
+      : `${res}p`;
     setQualityToast(`Quality set to ${label}`);
     setTimeout(() => setQualityToast(''), 2200);
   };
@@ -437,7 +458,7 @@ export default function CustomVideoPlayer({
         outline: 'none',
       }}
     >
-      {/* ── Brand Watermark (Subtle Tube Logo) ── */}
+      {/* ── Brand Watermark (3D Yellow/White FapZora Pill) ── */}
       <div
         style={{
           position: 'absolute',
@@ -449,21 +470,145 @@ export default function CustomVideoPlayer({
           WebkitUserSelect: 'none',
           display: 'flex',
           alignItems: 'center',
-          gap: '5px',
+          gap: '3px',
           fontSize: '12px',
           fontWeight: 900,
-          letterSpacing: '0.5px',
-          color: 'rgba(255,255,255,0.7)',
-          textShadow: '0 2px 8px rgba(0,0,0,0.95)',
-          background: 'rgba(0,0,0,0.3)',
-          padding: '3px 8px',
-          borderRadius: '6px',
+          letterSpacing: '0.3px',
+          background: 'rgba(6,0,16,0.55)',
+          padding: '4px 8px',
+          borderRadius: '7px',
           backdropFilter: 'blur(4px)',
-          border: '1px solid rgba(255,255,255,0.1)',
+          border: '1px solid rgba(250,204,21,0.28)',
+          boxShadow: '0 2px 10px rgba(0,0,0,0.65)',
         }}
       >
-        <span style={{ background: '#facc15', color: '#000', padding: '1px 5px', borderRadius: 4, fontWeight: 900 }}>Fap</span><span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
+        <span style={{ background: 'linear-gradient(180deg,#fde047,#facc15,#eab308)', color: '#000', WebkitTextFillColor: '#000', padding: '1px 5px', borderRadius: 4, fontWeight: 900 }}>Fap</span>
+        <span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
       </div>
+
+      {/* ── Non-VIP 5s Pre-Roll Skip/VIP Nudge Pill ── */}
+      {!isPremium && showPreRollNudge && src && !loading && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            top: '14px',
+            left: '14px',
+            zIndex: 28,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: 'rgba(12, 4, 24, 0.9)',
+            border: '1px solid rgba(250, 204, 21, 0.45)',
+            borderRadius: '999px',
+            padding: '5px 10px 5px 12px',
+            fontSize: '11.5px',
+            fontWeight: 700,
+            color: '#fff',
+            boxShadow: '0 4px 18px rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(8px)',
+            maxWidth: 'calc(100% - 140px)',
+          }}
+        >
+          <a
+            href="/premium"
+            style={{ color: '#fde047', textDecoration: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
+            ⚡ Tired of limits &amp; 480p? <strong style={{ color: '#fff' }}>VIP ₹59 Trial →</strong>
+          </a>
+          <button
+            type="button"
+            onClick={() => setShowPreRollNudge(false)}
+            aria-label="Dismiss VIP nudge"
+            style={{
+              background: 'rgba(255,255,255,0.12)',
+              border: 'none',
+              color: '#cbd5e1',
+              borderRadius: '50%',
+              width: 18,
+              height: 18,
+              fontSize: 10,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* ── Locked 1080p HD / Download VIP Prompt ── */}
+      {vipQualityPrompt && !isPremium && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 42,
+            background: 'rgba(6, 0, 16, 0.78)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div style={{
+            background: 'linear-gradient(145deg,#17052e,#0b0218)',
+            border: '1px solid rgba(250,204,21,0.45)',
+            borderRadius: '16px',
+            padding: '20px 22px',
+            maxWidth: '340px',
+            width: '100%',
+            textAlign: 'center',
+            boxShadow: '0 12px 40px rgba(0,0,0,0.85)',
+          }}>
+            <div style={{ fontSize: '28px', marginBottom: '6px' }}>💎</div>
+            <div style={{ fontSize: '15px', fontWeight: 900, color: '#fff', marginBottom: '6px' }}>
+              1080p Full HD &amp; Downloads are VIP Only
+            </div>
+            <div style={{ fontSize: '12.5px', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, marginBottom: '14px' }}>
+              Upgrade to unlock crisp <strong style={{ color: '#fde047' }}>1080p FHD</strong>, offline downloads, 60% VIP videos &amp; zero ads from just <strong style={{ color: '#f472b6' }}>₹59</strong>!
+            </div>
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+              <a
+                href="/premium"
+                style={{
+                  flex: 1,
+                  padding: '9px 14px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(135deg,#ec4899,#8b5cf6)',
+                  color: '#fff',
+                  textDecoration: 'none',
+                  fontWeight: 800,
+                  fontSize: '12.5px',
+                }}
+              >
+                👑 Unlock VIP (₹59)
+              </a>
+              <button
+                type="button"
+                onClick={() => setVipQualityPrompt(false)}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.1)',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Native video element (hidden native controls, never exposes CDN) ── */}
       {src && !loading ? (
@@ -680,32 +825,40 @@ export default function CustomVideoPlayer({
             }}
           >
             <span>Auto</span>
-            <span style={{ fontSize: '10px', color: 'rgba(255,255,255,.4)' }}>{maxRes}p</span>
+            <span style={{ fontSize: '10px', color: 'rgba(255,255,255,.4)' }}>{isPremium ? `${maxRes}p` : `${freeMaxRes}p`}</span>
           </button>
-          {availableQualities.map((q) => (
-            <button
-              key={q.res}
-              type="button"
-              onClick={() => handleSelectQuality(q.res)}
-              style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '7px 8px',
-                border: 'none',
-                background: selectedQuality === q.res ? 'rgba(236,72,153,.2)' : 'transparent',
-                color: selectedQuality === q.res ? '#ec4899' : '#e2e8f0',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <span>{q.label}</span>
-              {selectedQuality === q.res && <span>✓</span>}
-            </button>
-          ))}
+          {availableQualities.map((q) => {
+            const lockedForFree = !isPremium && q.res >= 720;
+            return (
+              <button
+                key={q.res}
+                type="button"
+                onClick={() => handleSelectQuality(q.res)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  padding: '7px 8px',
+                  border: 'none',
+                  background: selectedQuality === q.res ? 'rgba(236,72,153,.2)' : 'transparent',
+                  color: lockedForFree ? '#fde047' : (selectedQuality === q.res ? '#ec4899' : '#e2e8f0'),
+                  borderRadius: '6px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{q.label}</span>
+                {lockedForFree ? (
+                  <span style={{ fontSize: '9.5px', padding: '1px 5px', borderRadius: 4, background: 'rgba(250,204,21,0.18)', color: '#facc15', fontWeight: 900 }}>💎 VIP</span>
+                ) : (
+                  selectedQuality === q.res && <span>✓</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -1006,7 +1159,7 @@ export default function CustomVideoPlayer({
                 title="Change Video Quality"
               >
                 <span>⚙️</span>
-                <span className="quality-text">{selectedQuality === 'auto' ? `${maxRes}p` : `${selectedQuality}p`}</span>
+                <span className="quality-text">{selectedQuality === 'auto' ? (isPremium ? `${maxRes}p` : `${freeMaxRes}p · 💎1080p`) : `${selectedQuality}p`}</span>
               </button>
 
               {/* Playback Speed selector */}

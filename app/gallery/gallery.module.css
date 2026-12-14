@@ -23,7 +23,7 @@
 .sidebarBrand { display:flex; align-items:center; gap:10px; padding:18px 16px 14px; border-bottom:1px solid var(--border); flex-shrink:0; }
 .sidebarLogo { width:32px; height:32px; border-radius:9px; object-fit:cover; }
 [data-theme="light"] .sidebarLogo { background:linear-gradient(135deg,#7c3aed,#4f46e5); padding:3px; border-radius:9px; }
-.sidebarBrandName { font-size:16px; font-weight:800; background:linear-gradient(135deg,#a78bfa,#818cf8); -webkit-background-clip:text; -webkit-text-fill-color:transparent; flex:1; }
+.sidebarBrandName { font-size:16px; font-weight:900; color:var(--text1); flex:1; letter-spacing:-0.01em; }
 .sidebarClose { background:none; border:none; cursor:pointer; color:var(--text3); font-size:19px; padding:2px 6px; border-radius:7px; transition:all .15s; }
 .sidebarClose:hover { background:var(--shi); color:var(--text1); }
 
@@ -74,7 +74,7 @@
 .headerBrand { display:flex; align-items:center; gap:8px; text-decoration:none; flex-shrink:0; }
 .headerBrandLogo { width:28px; height:28px; border-radius:7px; }
 [data-theme="light"] .headerBrandLogo { background:linear-gradient(135deg,#7c3aed,#4f46e5); padding:2px; border-radius:7px; }
-.headerBrandName { font-size:15px; font-weight:800; background:linear-gradient(135deg,#a78bfa,#818cf8); -webkit-background-clip:text; -webkit-text-fill-color:transparent; white-space:nowrap; }
+.headerBrandName { font-size:16px; font-weight:900; color:var(--text1); white-space:nowrap; letter-spacing:-0.01em; }
 
 /* Search */
 .searchWrap { flex:1; max-width:440px; margin:0 auto; position:relative; }

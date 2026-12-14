@@ -12,7 +12,8 @@ import {
   setThumbnail,
   saveExtraThumb,
   getExtraCdnSources,
-  saveExtraCdnSources
+  saveExtraCdnSources,
+  invalidateSettingsCache
 } from '@/lib/redis';
 
 const SITE_CONFIG = {
@@ -72,40 +73,171 @@ function base64ToUtf8(b64) {
 }
 
 // GET /api/hwasi/scraper?site=desimms&page=1&perPage=10&deep=false
-// Scans a single page of WordPress REST API for new videos.
-// Single-page execution stays well within Cloudflare Worker subrequest limit (50 subrequests).
+// Also supports:
+//   ?action=gaps&site=desimms|hindibf               -> returns missing/incomplete IDs inside existing ranges
+//   ?action=cdn-probe&site=desimms|hindibf&ids=1,2,3 -> direct HTTP HEAD check against CDN (max 25 IDs/call)
 export async function GET(req) {
   const { error, status } = await requireAuth(['admin']);
   if (error) return NextResponse.json({ error }, { status });
 
   const url = new URL(req.url);
+  const action = (url.searchParams.get('action') || '').toLowerCase();
   const siteKey = (url.searchParams.get('site') || 'desimms').toLowerCase();
+  const cfg = SITE_CONFIG[siteKey] || SITE_CONFIG.desimms;
+
+  // ── Mode A: Find Missing / Incomplete IDs across current configured ranges ──
+  if (action === 'gaps') {
+    try {
+      const [titlesMap, settings, thumbKeys, rawDeleted] = await Promise.all([
+        getVideoTitles().catch(() => ({})),
+        getSettings().catch(() => ({})),
+        redis.hkeys(KEYS.THUMBS).catch(() => []),
+        redis.smembers('hwasi:deleted:index').catch(() => []),
+      ]);
+      const titlesSet = new Set(Object.keys(titlesMap || {}));
+      const thumbsSet = new Set((thumbKeys || []).map(String));
+      const deletedSet = new Set((rawDeleted || []).map(String));
+
+      const rangesToCheck = [];
+      if (!cfg.isExtra) {
+        rangesToCheck.push({ start: Number(settings?.start) || 1, end: Number(settings?.end) || 1268 });
+        for (const r of settings?.extraRanges || []) {
+          if (r.start < 10000 && (!r.cdnId || r.cdnId === 'desimms')) {
+            rangesToCheck.push({ start: Number(r.start), end: Number(r.end) });
+          }
+        }
+      } else {
+        const hRange = (settings?.extraRanges || []).find(r => r.cdnId === 'hindibf' || r.start >= 10000);
+        if (hRange) rangesToCheck.push({ start: Number(hRange.start), end: Number(hRange.end) });
+      }
+
+      const missingIds = [];
+      for (const r of rangesToCheck) {
+        for (let sysId = r.start; sysId <= r.end; sysId++) {
+          const s = String(sysId);
+          if (deletedSet.has(s)) continue;
+          if (!titlesSet.has(s) || !thumbsSet.has(s)) {
+            missingIds.push({
+              systemId: sysId,
+              cdnId: cfg.isExtra ? sysId - cfg.offset : sysId,
+              missingTitle: !titlesSet.has(s),
+              missingThumb: !thumbsSet.has(s),
+            });
+          }
+        }
+      }
+
+      return NextResponse.json({
+        ok: true,
+        site: siteKey,
+        siteName: cfg.name,
+        rangesChecked: rangesToCheck,
+        missingCount: missingIds.length,
+        missing: missingIds,
+      });
+    } catch (err) {
+      return NextResponse.json({ error: err.message || 'Gap scan failed' }, { status: 500 });
+    }
+  }
+
+  // ── Mode B: Direct CDN Sequential Probe (like standalone HTML scanner, up to 25 IDs/call) ──
+  if (action === 'cdn-probe') {
+    try {
+      const idsParam = url.searchParams.get('ids') || '';
+      const startParam = parseInt(url.searchParams.get('start') || '0', 10);
+      const endParam = parseInt(url.searchParams.get('end') || '0', 10);
+
+      let cdnIds = [];
+      if (idsParam) {
+        cdnIds = idsParam.split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n) && n > 0).slice(0, 25);
+      } else if (startParam > 0 && endParam >= startParam) {
+        const cappedEnd = Math.min(endParam, startParam + 24);
+        for (let i = startParam; i <= cappedEnd; i++) cdnIds.push(i);
+      }
+
+      if (cdnIds.length === 0) {
+        return NextResponse.json({ error: 'Provide valid cdnIds or start/end range' }, { status: 400 });
+      }
+
+      const [titlesMap, thumbKeys, rawDeleted] = await Promise.all([
+        getVideoTitles().catch(() => ({})),
+        redis.hkeys(KEYS.THUMBS).catch(() => []),
+        redis.smembers('hwasi:deleted:index').catch(() => []),
+      ]);
+      const titlesSet = new Set(Object.keys(titlesMap || {}));
+      const thumbsSet = new Set((thumbKeys || []).map(String));
+      const deletedSet = new Set((rawDeleted || []).map(String));
+
+      const checks = await Promise.allSettled(
+        cdnIds.map(async (cdnId) => {
+          const systemId = cfg.isExtra ? cfg.offset + cdnId : cdnId;
+          const cdnUrl = `${cfg.cdnBase}/${cdnId}.mp4`;
+          const res = await fetch(cdnUrl, {
+            method: 'HEAD',
+            headers: { 'User-Agent': UA, 'Referer': cfg.cdnBase + '/' },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (!res.ok) return { cdnId, systemId, exists: false, status: res.status };
+          const sizeBytes = Number(res.headers.get('content-length') || 0);
+          return {
+            cdnId,
+            systemId,
+            exists: true,
+            sizeBytes,
+            cdnUrl,
+            site: siteKey,
+            title: titlesMap?.[String(systemId)] || `Exclusive ${cfg.name} Video #${cdnId}`,
+            hasTitle: titlesSet.has(String(systemId)),
+            hasThumb: thumbsSet.has(String(systemId)),
+            isDeleted: deletedSet.has(String(systemId)),
+          };
+        })
+      );
+
+      const found = [];
+      let notFound = 0;
+      for (const r of checks) {
+        if (r.status === 'fulfilled' && r.value?.exists) found.push(r.value);
+        else notFound++;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        site: siteKey,
+        siteName: cfg.name,
+        probed: cdnIds.length,
+        foundCount: found.length,
+        notFound,
+        found,
+      });
+    } catch (err) {
+      return NextResponse.json({ error: err.message || 'CDN probe failed' }, { status: 500 });
+    }
+  }
+
   const page = Math.max(parseInt(url.searchParams.get('page') || '1', 10), 1);
   const perPage = Math.min(Math.max(parseInt(url.searchParams.get('perPage') || '10', 10), 3), 15);
   const deepScan = url.searchParams.get('deep') === 'true';
 
-  const cfg = SITE_CONFIG[siteKey] || SITE_CONFIG.desimms;
-
   try {
-    // 1. Gather all currently known IDs in database
-    const [titlesMap, settings, cdnHashKeys] = await Promise.all([
+    // 1. Gather ONLY genuinely complete IDs (both title + thumbnail exist, OR deleted) so gaps are NEVER skipped!
+    const [titlesMap, settings, thumbKeys, rawDeleted] = await Promise.all([
       getVideoTitles().catch(() => ({})),
       getSettings().catch(() => ({})),
-      cfg.isExtra ? redis.hkeys(KEYS.VIDEO_CDN).catch(() => []) : Promise.resolve([]),
+      redis.hkeys(KEYS.THUMBS).catch(() => []),
+      redis.smembers('hwasi:deleted:index').catch(() => []),
     ]);
 
-    const knownSystemIds = new Set(Object.keys(titlesMap || {}));
-    if (cfg.isExtra) {
-      for (const k of cdnHashKeys || []) knownSystemIds.add(String(k));
-    }
+    const titlesSet = new Set(Object.keys(titlesMap || {}));
+    const thumbsSet = new Set((thumbKeys || []).map(String));
+    const deletedSet = new Set((rawDeleted || []).map(String));
 
-    // For primary CDN, populate known sequential IDs
-    if (!cfg.isExtra) {
-      const sStart = settings.start || 1;
-      const sEnd = settings.end || 0;
-      for (let i = sStart; i <= sEnd; i++) knownSystemIds.add(String(i));
+    const knownSystemIds = new Set(deletedSet);
+    for (const idStr of titlesSet) {
+      if (thumbsSet.has(idStr)) {
+        knownSystemIds.add(idStr);
+      }
     }
-    // For extra CDN (HindiBF), only mark as known if actually present in titlesMap or cdnHashKeys
 
     const newVideos = [];
     let knownCount = 0;
@@ -169,7 +301,7 @@ export async function GET(req) {
               'User-Agent': UA,
               'Accept': 'text/html,application/xhtml+xml',
             },
-            signal: AbortSignal.timeout(3500),
+            signal: AbortSignal.timeout(5000),
           });
 
           if (!pageRes.ok) return null;
@@ -345,12 +477,23 @@ export async function POST(req) {
         }
       }
 
-      // 4. Update Range in Settings if new video extends current boundaries
-      if (!cfg.isExtra && systemId < 10000) {
+      // 4. Update Range cleanly without corrupting primary range when importing 2500+ extra batch IDs
+      if (!cfg.isExtra && systemId < 2000) {
         if (systemId > (settings.end || 0)) {
           settings.end = systemId;
           settingsChanged = true;
         }
+      } else if (!cfg.isExtra && systemId >= 2000 && systemId < 10000) {
+        const extraRanges = settings.extraRanges || [];
+        let dRange = extraRanges.find(r => r.start >= 2000 && r.start < 10000 && (!r.cdnId || r.cdnId === 'desimms'));
+        if (dRange) {
+          if (systemId < dRange.start) { dRange.start = systemId; settingsChanged = true; }
+          if (systemId > dRange.end) { dRange.end = systemId; settingsChanged = true; }
+        } else {
+          extraRanges.push({ start: systemId, end: systemId, cdnId: 'desimms' });
+          settingsChanged = true;
+        }
+        settings.extraRanges = extraRanges;
       } else if (cfg.isExtra || systemId >= 10000) {
         const extraRanges = settings.extraRanges || [];
         let hRange = extraRanges.find(r => r.cdnId === 'hindibf' || r.start >= 10000);
@@ -389,6 +532,7 @@ export async function POST(req) {
 
     if (settingsChanged) {
       await redis.set(KEYS.SETTINGS, JSON.stringify(settings));
+      invalidateSettingsCache();
     }
 
     return NextResponse.json({

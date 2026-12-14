@@ -28,6 +28,7 @@ export async function GET() {
     autoPremiumPercent,
     autoPremiumSeed: settings?.autoPremiumSeed || 'fapzora-vip-60',
     guestWatchLimit: Number(settings?.guestWatchLimit) || 2,
+    referralsEnabled: settings?.referralsEnabled === true,
     deletedIds
   });
   return NextResponse.json({
@@ -72,6 +73,7 @@ export async function PUT(req) {
       : [],
     autoPremiumPercent,
     autoPremiumSeed: body.autoPremiumSeed || cur?.autoPremiumSeed || 'fapzora-vip-60',
+    referralsEnabled: body.referralsEnabled !== undefined ? Boolean(body.referralsEnabled) : (cur?.referralsEnabled === true),
   };
   delete updated.cipher;
   delete updated.iv;

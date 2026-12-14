@@ -885,7 +885,7 @@ export default function GalleryPage() {
   // Show spinner only while loading (allIds empty AND no user yet determined)
   if (allIds.length === 0 && user === null) return (
     <div className={styles.splash}>
-      <img src="/logo.png" alt="" style={{ width: 44, height: 44, borderRadius: 10, marginBottom: 8 }} />
+      <img src="/fapzora-logo.jpg" alt="FapZora" style={{ width: 170, height: 'auto', borderRadius: 12, marginBottom: 14, boxShadow: '0 8px 32px rgba(250,204,21,0.18)' }} />
       <div className={styles.splashSpinner} />
     </div>
   );
@@ -1005,9 +1005,9 @@ export default function GalleryPage() {
       <aside className={`${styles.sidebar} ${sidebarOpen ? styles.sidebarOpen : ''}`}>
         {/* Brand */}
         <div className={styles.sidebarBrand}>
-          <span className={styles.sidebarBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-            <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
-            <span>Zora</span>
+          <span className={styles.sidebarBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, WebkitTextFillColor: 'initial' }}>
+            <span style={{ background: 'linear-gradient(180deg,#fde047,#facc15,#eab308)', color: '#000', WebkitTextFillColor: '#000', padding: '2px 7px', borderRadius: 6, fontWeight: 900, boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.65), 0 2px 6px rgba(250,204,21,0.35)' }}>Fap</span>
+            <span style={{ color: 'var(--text1)', WebkitTextFillColor: 'var(--text1)', fontWeight: 900 }}>Zora</span>
           </span>
           <button className={styles.sidebarClose} onClick={() => setSidebarOpen(false)}>✕</button>
         </div>
@@ -1208,9 +1208,9 @@ export default function GalleryPage() {
 
           {/* Brand — always visible */}
           <a href="/gallery" className={styles.headerBrand}>
-            <span className={styles.headerBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-              <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
-              <span>Zora</span>
+            <span className={styles.headerBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, WebkitTextFillColor: 'initial' }}>
+              <span style={{ background: 'linear-gradient(180deg,#fde047,#facc15,#eab308)', color: '#000', WebkitTextFillColor: '#000', padding: '2px 7px', borderRadius: 6, fontWeight: 900, boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.65), 0 2px 8px rgba(250,204,21,0.35)' }}>Fap</span>
+              <span style={{ color: 'var(--text1)', WebkitTextFillColor: 'var(--text1)', fontWeight: 900 }}>Zora</span>
             </span>
           </a>
 
@@ -2292,32 +2292,46 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, streakIn
             </div>
           </div>
 
-          {/* Referral Bonus Card (2 friends hit 5/5 -> 10 videos/day!) */}
-          <div style={{ background: 'linear-gradient(135deg,rgba(124,58,237,.1),rgba(14,165,233,.06))', border: '1px solid rgba(139,92,246,.32)', borderRadius: 16, padding: 22 }}>
+          {/* Referral Bonus Card (Admin ON/OFF controlled) */}
+          <div style={{ background: referralInfo?.referralsEnabled ? 'linear-gradient(135deg,rgba(124,58,237,.1),rgba(14,165,233,.06))' : 'rgba(255,255,255,.03)', border: referralInfo?.referralsEnabled ? '1px solid rgba(139,92,246,.32)' : '1px solid rgba(255,255,255,.1)', borderRadius: 16, padding: 22 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: 16, fontWeight: 800, color: '#c4b5fd', margin: 0 }}>🎁 Refer 2 Friends → Unlock 10 Videos/Day</h2>
-              <span style={{ fontSize: 12, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: referralInfo?.bonusUnlocked ? 'rgba(34,197,94,.2)' : 'rgba(139,92,246,.22)', color: referralInfo?.bonusUnlocked ? '#4ade80' : '#ddd6fe' }}>
-                {referralInfo?.bonusUnlocked ? '✅ 10/Day Unlocked!' : `${referralInfo?.qualifiedCount ?? 0} / 2 Qualified`}
-              </span>
+              <h2 style={{ fontSize: 16, fontWeight: 800, color: referralInfo?.referralsEnabled ? '#c4b5fd' : 'var(--text2)', margin: 0 }}>🎁 Refer 2 Friends → Unlock 10 Videos/Day</h2>
+              {referralInfo?.referralsEnabled ? (
+                <span style={{ fontSize: 12, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: referralInfo?.bonusUnlocked ? 'rgba(34,197,94,.2)' : 'rgba(139,92,246,.22)', color: referralInfo?.bonusUnlocked ? '#4ade80' : '#ddd6fe' }}>
+                  {referralInfo?.bonusUnlocked ? '✅ 10/Day Unlocked!' : `${referralInfo?.qualifiedCount ?? 0} / 2 Qualified`}
+                </span>
+              ) : (
+                <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 10px', borderRadius: 999, background: 'rgba(245,158,11,.15)', border: '1px solid rgba(245,158,11,.3)', color: '#fbbf24' }}>
+                  ⏸ Temporarily Paused
+                </span>
+              )}
             </div>
-            <p style={{ fontSize: 13, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>
-              Share your link below. When <strong>2 friends register</strong> and each watch <strong>5 videos (hit their daily limit)</strong>, your free daily limit automatically doubles from <strong>5 → 10 videos/day</strong>!
-            </p>
-            {referralInfo?.referralUrl && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input readOnly value={referralInfo.referralUrl} style={{ ...inp, flex: 1, minWidth: 200, fontFamily: 'monospace', fontSize: 12 }} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(referralInfo.referralUrl).catch(() => {});
-                    setRefCopied(true);
-                    setTimeout(() => setRefCopied(false), 2000);
-                  }}
-                  style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#ec4899,#7c3aed)', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}
-                >
-                  {refCopied ? '✓ Copied!' : '📋 Copy Invite Link'}
-                </button>
-              </div>
+            {referralInfo?.referralsEnabled ? (
+              <>
+                <p style={{ fontSize: 13, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>
+                  Share your link below. When <strong>2 friends register</strong> and each watch <strong>5 videos (hit their daily limit)</strong>, your free daily limit automatically doubles from <strong>5 → 10 videos/day</strong>!
+                </p>
+                {referralInfo?.referralUrl && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input readOnly value={referralInfo.referralUrl} style={{ ...inp, flex: 1, minWidth: 200, fontFamily: 'monospace', fontSize: 12 }} />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(referralInfo.referralUrl).catch(() => {});
+                        setRefCopied(true);
+                        setTimeout(() => setRefCopied(false), 2000);
+                      }}
+                      style={{ padding: '10px 18px', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#ec4899,#7c3aed)', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}
+                    >
+                      {refCopied ? '✓ Copied!' : '📋 Copy Invite Link'}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p style={{ fontSize: 13, color: 'var(--text3)', margin: 0, lineHeight: 1.6 }}>
+                The Referral Program is unavailable right now and cannot be used at the moment. Want unlimited daily videos &amp; 60% VIP access immediately? Grab the <a href="/premium" style={{ color: '#facc15', fontWeight: 800, textDecoration: 'none' }}>₹59 7-Day Trial Pass →</a>
+              </p>
             )}
           </div>
 

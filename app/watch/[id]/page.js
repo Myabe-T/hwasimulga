@@ -527,7 +527,9 @@ export default function WatchPage() {
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
           <Link href="/premium" style={{ padding: '13px 28px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15, boxShadow: '0 8px 25px rgba(236,72,153,.35)' }}>🚀 Unlock Unlimited VIP (from ₹59)</Link>
-          <Link href="/gallery?view=profile" style={{ padding: '13px 22px', background: 'rgba(139,92,246,.16)', border: '1px solid rgba(139,92,246,.35)', borderRadius: 12, color: '#c4b5fd', fontWeight: 700, textDecoration: 'none', fontSize: 14 }}>🎁 Invite 2 Friends = 10/Day</Link>
+          {watchSettings?.referralsEnabled === true && (
+            <Link href="/gallery?view=profile" style={{ padding: '13px 22px', background: 'rgba(139,92,246,.16)', border: '1px solid rgba(139,92,246,.35)', borderRadius: 12, color: '#c4b5fd', fontWeight: 700, textDecoration: 'none', fontSize: 14 }}>🎁 Invite 2 Friends = 10/Day</Link>
+          )}
           <Link href="/gallery" style={{ padding: '13px 24px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Back to Gallery</Link>
         </div>
       </div>
