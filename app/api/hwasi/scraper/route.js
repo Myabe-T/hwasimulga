@@ -241,6 +241,7 @@ export async function GET(req) {
 
     const newVideos = [];
     let knownCount = 0;
+    let skippedExternalCdn = 0;
 
     // 2. Fetch single WordPress API page (with embedded featured media + Yoast OG image)
     const apiUrl = `${cfg.wpApi}?per_page=${perPage}&page=${page}&_embed=wp:featuredmedia&_fields=id,link,title,yoast_head_json,_links,_embedded`;
@@ -324,14 +325,8 @@ export async function GET(req) {
               actualCdn = siteKey;
               return true;
             }
-            if (cfg.isExtra) {
-              const mDesi = txt.match(/https?:\/\/cdn\.desimms\.com\.co\/(\d+)\.mp4/i);
-              if (mDesi) {
-                cdnId = parseInt(mDesi[1], 10);
-                cdnUrl = mDesi[0];
-                actualCdn = 'desimms';
-                return true;
-              }
+            if (cfg.isExtra && /https?:\/\/cdn\.desimms\.com\.co\/(\d+)\.mp4/i.test(txt)) {
+              actualCdn = 'desimms_crosspost';
             }
             return false;
           };
@@ -367,10 +362,7 @@ export async function GET(req) {
           }
 
           if (cdnId) {
-            let systemId = cdnId;
-            if (cfg.isExtra) {
-              systemId = actualCdn === 'desimms' ? (20000 + cdnId) : (cfg.offset + cdnId);
-            }
+            const systemId = cfg.isExtra ? (cfg.offset + cdnId) : cdnId;
             return {
               postId: p.id,
               cdnId,
@@ -383,6 +375,9 @@ export async function GET(req) {
               site: siteKey,
             };
           }
+          if (actualCdn === 'desimms_crosspost') {
+            return { skippedExternal: true };
+          }
         } catch (_) {
           return null;
         }
@@ -392,6 +387,10 @@ export async function GET(req) {
 
     for (const res of postResults) {
       if (res.status === 'fulfilled' && res.value) {
+        if (res.value.skippedExternal) {
+          skippedExternalCdn++;
+          continue;
+        }
         const item = res.value;
         const strSysId = String(item.systemId);
         if (knownSystemIds.has(strSysId)) {
@@ -417,6 +416,7 @@ export async function GET(req) {
       scannedPosts: posts.length,
       newCount: newVideos.length,
       knownCount,
+      skippedExternalCdn,
       newVideos,
       hasMore,
       stopEarly,
@@ -497,9 +497,8 @@ export async function POST(req) {
         if (dataUrl) {
           await saveExtraThumb(systemId, dataUrl);
         }
-        const resolvedCdn = item.actualCdn || (systemId >= 20000 ? 'desimms' : 'hindibf');
         await redis.hset(KEYS.VIDEO_CDN, {
-          [String(systemId)]: JSON.stringify({ cdn: resolvedCdn, vid: String(cdnId) }),
+          [String(systemId)]: JSON.stringify({ cdn: cfg.isExtra ? 'hindibf' : siteKey, vid: String(cdnId) }),
         });
       } else {
         // Primary CDN (DesiMMS)

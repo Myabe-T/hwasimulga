@@ -264,7 +264,7 @@ export default function AdminPage() {
 
         setScrapeLogs(prev => [
           ...prev,
-          '  ✓ Page ' + p + ': Scanned ' + data.scannedPosts + ' posts (' + pageNew + ' new, ' + data.knownCount + ' existing)'
+          '  ✓ Page ' + p + ': Scanned ' + data.scannedPosts + ' posts (' + pageNew + ' new, ' + data.knownCount + ' existing' + (data.skippedExternalCdn ? ', ' + data.skippedExternalCdn + ' cross-posted DesiMMS CDN skipped — use Start page 10+ for original HindiBF' : '') + ')'
         ]);
 
         setScrapeResults({
