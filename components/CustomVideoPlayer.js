@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { ExoClickZone } from './ExoClickAds';
 
 function formatTime(seconds) {
   if (isNaN(seconds) || seconds < 0) return '0:00';
@@ -22,6 +23,9 @@ export default function CustomVideoPlayer({
   title,
   isPremium = false,
   vastUrl = '',
+  pauseVastUrl = '',
+  pauseBannerZoneSpec = '',
+  exoClassPrefix = 'eas6a97888e',
   vastFallbackUrl = '',
   onPlayerInteract,
   isBookmarked = false,
@@ -73,6 +77,43 @@ export default function CustomVideoPlayer({
   const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'done'
   const [adMedia, setAdMedia] = useState(null);
   const [adSkipLeft, setAdSkipLeft] = useState(5);
+
+  // In-Video Pause Banner Ad state (triggered on pause for non-VIP viewers)
+  const [pauseAdOpen, setPauseAdOpen] = useState(false);
+  const [pauseAdBanner, setPauseAdBanner] = useState(null);
+  const [pauseAdUseFallback, setPauseAdUseFallback] = useState(false);
+  const hasPlayedMainRef = useRef(false);
+  const pauseAdFetchedRef = useRef(false);
+
+  const loadPauseAd = useCallback(() => {
+    if (isPremium || adState !== 'done') return;
+    if (!pauseVastUrl && !pauseBannerZoneSpec) return;
+    setPauseAdOpen(true);
+    if (pauseAdFetchedRef.current) return;
+    pauseAdFetchedRef.current = true;
+    if (pauseVastUrl) {
+      fetch(`/api/hwasi/vast?url=${encodeURIComponent(pauseVastUrl)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.ok && d?.kind === 'banner') {
+            setPauseAdBanner(d);
+            setPauseAdUseFallback(false);
+            if (d.impression) fetch(d.impression, { mode: 'no-cors' }).catch(() => {});
+          } else if (pauseBannerZoneSpec) {
+            setPauseAdUseFallback(true);
+          } else {
+            setPauseAdOpen(false);
+          }
+        })
+        .catch(() => {
+          if (pauseBannerZoneSpec) setPauseAdUseFallback(true);
+          else setPauseAdOpen(false);
+        });
+    } else if (pauseBannerZoneSpec) {
+      setPauseAdUseFallback(true);
+    }
+  }, [isPremium, adState, pauseVastUrl, pauseBannerZoneSpec]);
+
   const finishAd = useCallback(() => {
     setAdState('done');
     setAdMedia(null);
@@ -608,6 +649,114 @@ export default function CustomVideoPlayer({
         </div>
       )}
 
+      {/* ── In-Video Pause Banner Ad Overlay (VAST 6135238 or ExoClick Banner fallback, non-VIP only) ── */}
+      {pauseAdOpen && !isPlaying && adState === 'done' && !isPremium && (pauseAdBanner || pauseAdUseFallback) && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 45,
+            background: 'rgba(6, 0, 16, 0.58)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '14px',
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              background: '#0f051d',
+              border: '1px solid rgba(250, 204, 21, 0.4)',
+              borderRadius: '12px',
+              padding: '26px 10px 10px',
+              maxWidth: '340px',
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              boxShadow: '0 14px 40px rgba(0,0,0,0.85)',
+            }}
+          >
+            <span style={{ position: 'absolute', top: 6, left: 10, fontSize: 10, fontWeight: 900, background: 'rgba(250,204,21,0.9)', color: '#000', padding: '1px 6px', borderRadius: 4 }}>
+              AD
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setPauseAdOpen(false);
+                if (videoRef.current?.paused) togglePlay();
+              }}
+              aria-label="Close Ad and Resume Video"
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 6,
+                width: 24,
+                height: 24,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.28)',
+                background: 'rgba(255,255,255,0.14)',
+                color: '#fff',
+                fontSize: 13,
+                fontWeight: 900,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              ✕
+            </button>
+
+            {pauseAdBanner?.imageUrl ? (
+              <a
+                href={pauseAdBanner.clickThrough || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  (pauseAdBanner.clickTrackings || []).forEach((u) => fetch(u, { mode: 'no-cors' }).catch(() => {}));
+                }}
+              >
+                <img
+                  src={pauseAdBanner.imageUrl}
+                  alt="Sponsored"
+                  style={{ maxWidth: '100%', maxHeight: 250, borderRadius: 6, display: 'block' }}
+                />
+              </a>
+            ) : pauseAdBanner?.iframeUrl ? (
+              <iframe
+                src={pauseAdBanner.iframeUrl}
+                title="Sponsored Ad"
+                sandbox="allow-popups allow-scripts allow-top-navigation-by-user-activation"
+                style={{ width: Math.min(300, pauseAdBanner.width || 300), height: Math.min(250, pauseAdBanner.height || 250), border: 'none', borderRadius: 6 }}
+              />
+            ) : pauseAdBanner?.html ? (
+              <iframe
+                srcDoc={pauseAdBanner.html}
+                title="Sponsored Ad"
+                sandbox="allow-popups allow-scripts allow-top-navigation-by-user-activation"
+                style={{ width: Math.min(300, pauseAdBanner.width || 300), height: Math.min(250, pauseAdBanner.height || 250), border: 'none', borderRadius: 6 }}
+              />
+            ) : pauseAdUseFallback && pauseBannerZoneSpec ? (
+              <ExoClickZone
+                zoneSpec={pauseBannerZoneSpec}
+                defaultSuffix="2"
+                classPrefix={exoClassPrefix}
+              />
+            ) : null}
+
+            <a
+              href="/premium"
+              style={{ marginTop: 6, fontSize: 10.5, fontWeight: 700, color: '#fde047', textDecoration: 'none' }}
+            >
+              💎 Hide all ads forever — VIP ₹59 Trial →
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* ── Brand Watermark (3D Yellow/White FapZora Pill) ── */}
       <div
         style={{
@@ -798,8 +947,17 @@ export default function CustomVideoPlayer({
               videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
             }
           }}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
+          onPlay={() => {
+            setIsPlaying(true);
+            hasPlayedMainRef.current = true;
+            setPauseAdOpen(false);
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+            if (hasPlayedMainRef.current && adState === 'done' && !isPremium) {
+              loadPauseAd();
+            }
+          }}
           onWaiting={() => setIsBuffering(true)}
           onPlaying={() => setIsBuffering(false)}
           onEnded={() => {

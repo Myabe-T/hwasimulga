@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 
 const ALLOWED_VAST_HOSTS = [
   'magsrv.com',
+  'pemsrv.com',
   'exoclick.com',
   'exosrv.com',
   'realsrv.com',
@@ -23,15 +24,47 @@ function isAllowedVastUrl(rawUrl) {
   }
 }
 
+function isSafeWrapperHopUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    // Block raw IPv4 / IPv6 literals for SSRF defense
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function extractTagValue(xml, tag) {
   const re = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i');
   const m = xml.match(re);
   return m ? m[1].trim() : '';
 }
 
+function extractAllTagUrls(xml, tag) {
+  const re = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'gi');
+  const out = [];
+  for (const m of xml.matchAll(re)) {
+    const u = (m[1] || '').trim();
+    if (/^https?:\/\//i.test(u) && !out.includes(u)) out.push(u);
+  }
+  return out;
+}
+
+function getAttr(tagStr, attr) {
+  const m = String(tagStr || '').match(new RegExp(`${attr}=["']([^"']+)["']`, 'i'));
+  return m ? m[1] : '';
+}
+
 /**
  * GET /api/hwasi/vast?url=<encodedVastTagUrl>
- * Fetches VAST XML server-side (SSRF-allowlisted to verified ad networks) and extracts MP4 + clickThrough + tracking URLs.
+ * Server-side VAST 2.0/3.0 parser (SSRF-allowlisted) supporting:
+ * - Multi-hop VAST <Wrapper><VASTAdTagURI> resolution (used by ExoClick RTB!)
+ * - <Linear> <MediaFile> pre-roll MP4 videos
+ * - <NonLinear> & <Companion> In-Video Pause Banners (StaticResource / IFrameResource / HTMLResource)
  */
 export async function GET(req) {
   const reqUrl = new URL(req.url);
@@ -42,55 +75,111 @@ export async function GET(req) {
   }
 
   try {
-    const ua = req.headers.get('user-agent') || 'Mozilla/5.0';
-    const res = await fetch(target, {
-      headers: {
-        'User-Agent': ua,
-        'Accept': 'application/xml, text/xml, */*',
-        'Referer': 'https://fapzora.com/',
-      },
-      signal: AbortSignal.timeout(4000),
-    });
+    const ua = req.headers.get('user-agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+    const impressions = [];
+    const clickTrackings = [];
+    let currentUrl = target;
+    let xml = '';
 
-    if (!res.ok) {
-      return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
+    // Resolve up to 3 Wrapper hops
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await fetch(currentUrl, {
+        headers: {
+          'User-Agent': ua,
+          'Accept': 'application/xml, text/xml, */*',
+          'Referer': 'https://fapzora.com/',
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) {
+        return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
+      }
+      xml = await res.text();
+      if (!xml || xml.length < 40) {
+        return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
+      }
+
+      for (const imp of extractAllTagUrls(xml, 'Impression')) {
+        if (!impressions.includes(imp)) impressions.push(imp);
+      }
+      for (const ct of extractAllTagUrls(xml, 'ClickTracking')) {
+        if (!clickTrackings.includes(ct)) clickTrackings.push(ct);
+      }
+
+      const wrapperUri = extractTagValue(xml, 'VASTAdTagURI');
+      if (wrapperUri && isSafeWrapperHopUrl(wrapperUri)) {
+        currentUrl = wrapperUri;
+        continue;
+      }
+      break;
     }
 
-    const xml = await res.text();
-    if (!xml || xml.length < 40 || !/<MediaFile/i.test(xml)) {
-      return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
-    }
-
-    // Prefer MP4 MediaFiles cleanly
-    const mediaMatches = [...xml.matchAll(/<MediaFile[^>]*type=["']([^"']+)["'][^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/MediaFile>/gi)];
+    // 1. Check <Linear> MediaFile (MP4 pre-roll video)
+    const mediaMatches = [...xml.matchAll(/<MediaFile([^>]*)>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/MediaFile>/gi)];
     let mediaUrl = '';
     for (const m of mediaMatches) {
-      const mime = (m[1] || '').toLowerCase();
+      const mime = getAttr(m[1], 'type').toLowerCase();
       const urlCandidate = (m[2] || '').trim();
-      if (mime.includes('mp4') && urlCandidate.startsWith('http')) {
+      if (mime.includes('mp4') && /^https?:\/\//i.test(urlCandidate)) {
         mediaUrl = urlCandidate;
         break;
       }
     }
     if (!mediaUrl && mediaMatches[0]?.[2]) {
-      mediaUrl = mediaMatches[0][2].trim();
+      const cand = mediaMatches[0][2].trim();
+      if (/^https?:\/\//i.test(cand)) mediaUrl = cand;
     }
 
-    if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) {
-      return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
+    if (mediaUrl) {
+      const clickThrough = extractTagValue(xml, 'ClickThrough');
+      return NextResponse.json({
+        ok: true,
+        kind: 'video',
+        mediaUrl,
+        clickThrough: /^https?:\/\//i.test(clickThrough) ? clickThrough : '',
+        impression: impressions[0] || '',
+        impressions,
+        clickTrackings,
+      }, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
     }
 
-    const clickThrough = extractTagValue(xml, 'ClickThrough');
-    const impression = extractTagValue(xml, 'Impression');
+    // 2. Check <NonLinear> / <Companion> for In-Video Pause Banner VAST
+    const nonLinearMatch = xml.match(/<NonLinear([^>]*)>([\s\S]*?)<\/NonLinear>/i) || xml.match(/<Companion([^>]*)>([\s\S]*?)<\/Companion>/i);
+    if (nonLinearMatch) {
+      const attrs = nonLinearMatch[1] || '';
+      const inner = nonLinearMatch[2] || '';
+      const width = Number(getAttr(attrs, 'width')) || 300;
+      const height = Number(getAttr(attrs, 'height')) || 250;
+      const staticRes = extractTagValue(inner, 'StaticResource');
+      const iframeRes = extractTagValue(inner, 'IFrameResource');
+      const htmlRes = extractTagValue(inner, 'HTMLResource');
+      const nlClick = extractTagValue(inner, 'NonLinearClickThrough') || extractTagValue(inner, 'CompanionClickThrough') || extractTagValue(xml, 'ClickThrough');
+      for (const nlCt of extractAllTagUrls(inner, 'NonLinearClickTracking')) {
+        if (!clickTrackings.includes(nlCt)) clickTrackings.push(nlCt);
+      }
 
-    return NextResponse.json({
-      ok: true,
-      mediaUrl,
-      clickThrough: /^https?:\/\//i.test(clickThrough) ? clickThrough : '',
-      impression: /^https?:\/\//i.test(impression) ? impression : '',
-    }, {
-      headers: { 'Cache-Control': 'no-store' },
-    });
+      if (/^https?:\/\//i.test(staticRes) || /^https?:\/\//i.test(iframeRes) || htmlRes) {
+        return NextResponse.json({
+          ok: true,
+          kind: 'banner',
+          width,
+          height,
+          imageUrl: /^https?:\/\//i.test(staticRes) ? staticRes : '',
+          iframeUrl: /^https?:\/\//i.test(iframeRes) ? iframeRes : '',
+          html: htmlRes || '',
+          clickThrough: /^https?:\/\//i.test(nlClick) ? nlClick : '',
+          impression: impressions[0] || '',
+          impressions,
+          clickTrackings,
+        }, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
+    }
+
+    return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
   } catch {
     return NextResponse.json({ ok: false, noFill: true }, { status: 200 });
   }

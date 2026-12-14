@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import styles from './login.module.css';
 import { secureFetch } from '@/lib/crypto';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { auth } from '@/lib/firebase';
 import { signInWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
 
@@ -31,6 +32,9 @@ export default function LoginPage() {
   const [resendCd, setResendCd] = useState(0);
   const [resendInfo, setResendInfo] = useState('');
   const [successBanner, setSuccessBanner] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const timerRef = useRef(null);
 
   useEffect(() => {
@@ -123,17 +127,22 @@ export default function LoginPage() {
         }
       }
 
+      if (turnstileRequired && !turnstileToken) {
+        throw new Error('Please complete the Cloudflare verification check before signing in.');
+      }
+
       // 2. Exchange credentials / ID token with backend session
       const res = await secureFetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: inputClean, password, idToken, fbEmailVerified }),
+        body: JSON.stringify({ username: inputClean, password, idToken, fbEmailVerified, turnstileToken }),
       });
 
       if (!res.ok) {
         const d = await res.json();
         setErrorCode(d.code || '');
         if (d.email) setUnverifiedEmail(d.email);
+        setTurnstileResetKey(k => k + 1);
         throw new Error(d.error || 'Login failed');
       }
 
@@ -268,10 +277,16 @@ export default function LoginPage() {
               </button>
             )}
 
+            <TurnstileWidget
+              onTokenChange={setTurnstileToken}
+              onStatusChange={setTurnstileRequired}
+              resetKey={turnstileResetKey}
+            />
+
             <button
               type="submit"
               className={styles.submitBtn}
-              disabled={loading}
+              disabled={loading || (turnstileRequired && !turnstileToken)}
             >
               {loading ? (
                 <span className={styles.spinnerWrap}>

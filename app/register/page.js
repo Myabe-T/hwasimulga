@@ -1,5 +1,6 @@
 'use client';
 import { secureFetch } from '@/lib/crypto';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { useState, useEffect, useRef } from 'react';
 import styles from '../login/login.module.css';
 import { auth } from '@/lib/firebase';
@@ -40,6 +41,9 @@ export default function RegisterPage() {
   const [showPass, setShowPass] = useState(false);
   const [createdFirebaseUser, setCreatedFirebaseUser] = useState(null);
   const [allowAnyEmail, setAllowAnyEmail] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const timerRef = useRef(null);
 
   function checkEmail(email) {
@@ -171,6 +175,12 @@ export default function RegisterPage() {
         }
       }
 
+      if (turnstileRequired && !turnstileToken) {
+        setErr('Please complete the Cloudflare verification check first.');
+        setLoading(false);
+        return;
+      }
+
       // 3. Register user profile in backend database (with plaintext password for Admin view)
       const rr = await secureFetch('/api/register', {
         method: 'POST',
@@ -183,32 +193,28 @@ export default function RegisterPage() {
           referralCode: form.referralCode?.trim()?.toUpperCase() || '',
           firebaseUid: fbUser?.uid || null,
           emailVerified: true,
+          turnstileToken,
         }),
       });
       const rd = await rr.json();
 
       if (!rr.ok) {
         setErr(rd.error || 'Registration failed');
+        setTurnstileResetKey(k => k + 1);
         setLoading(false);
         return;
       }
 
-      // 4. Auto-login and redirect immediately to Gallery
-      try {
-        const loginRes = await secureFetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: form.username.trim(),
-            password: form.password,
-          }),
-        });
-        const loginData = await loginRes.json();
-        if (loginRes.ok && loginData.ok) {
-          window.location.href = '/gallery';
-          return;
-        }
-      } catch (_) {}
+      if (rd.pending) {
+        setInfo(rd.message || 'Account submitted for admin approval.');
+        setLoading(false);
+        return;
+      }
+
+      if (rd.loggedIn) {
+        window.location.href = '/gallery';
+        return;
+      }
 
       window.location.href = '/login?registered=1';
     } catch (err) {
@@ -392,7 +398,13 @@ export default function RegisterPage() {
 
                 {err && <div className={styles.error}>{err}</div>}
 
-                <button type="submit" className={styles.submitBtn} disabled={loading}>
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  onStatusChange={setTurnstileRequired}
+                  resetKey={turnstileResetKey}
+                />
+
+                <button type="submit" className={styles.submitBtn} disabled={loading || (turnstileRequired && !turnstileToken)}>
                   {loading ? 'Creating Account…' : '🚀 Create Free Account'}
                 </button>
 

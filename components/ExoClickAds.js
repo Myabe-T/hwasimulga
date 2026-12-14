@@ -2,25 +2,36 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-function splitZoneSpec(spec, defaultClass) {
+export function splitZoneSpec(spec, defaultClass) {
   const raw = String(spec || '').trim();
   if (!raw) return null;
-  if (raw.includes('|')) {
-    const [cls, id] = raw.split('|');
+  const parts = raw.split('|');
+  if (parts.length === 3) {
+    const [host, mid, id] = parts;
     if (!id) return null;
-    return { className: cls || defaultClass, zoneId: id };
+    if (mid === 'pop') {
+      return { host: host === 'pemsrv' ? 'pemsrv' : 'magsrv', mode: 'pop', className: defaultClass, zoneId: id };
+    }
+    return { host: host === 'pemsrv' ? 'pemsrv' : 'magsrv', mode: 'ins', className: mid || defaultClass, zoneId: id };
   }
-  return { className: defaultClass, zoneId: raw };
+  if (parts.length === 2) {
+    const [cls, id] = parts;
+    if (!id) return null;
+    return { host: 'magsrv', mode: 'ins', className: cls || defaultClass, zoneId: id };
+  }
+  return { host: 'magsrv', mode: 'ins', className: defaultClass, zoneId: raw };
 }
 
-function ensureExoScriptLoaded() {
+function ensureExoScriptLoaded(host = 'magsrv') {
   if (typeof window === 'undefined') return;
-  if (!document.getElementById('exoclick-adprovider-js')) {
+  const safeHost = host === 'pemsrv' ? 'a.pemsrv.com' : 'a.magsrv.com';
+  const elId = host === 'pemsrv' ? 'exoclick-adprovider-pemsrv-js' : 'exoclick-adprovider-js';
+  if (!document.getElementById(elId)) {
     const sc = document.createElement('script');
-    sc.id = 'exoclick-adprovider-js';
+    sc.id = elId;
     sc.async = true;
     sc.type = 'application/javascript';
-    sc.src = 'https://a.magsrv.com/ad-provider.js';
+    sc.src = `https://${safeHost}/ad-provider.js`;
     document.head.appendChild(sc);
   }
 }
@@ -38,14 +49,15 @@ export function useIsMobileViewport() {
 
 /**
  * Renders a single ExoClick <ins> zone safely without breaking Next.js hydration.
+ * Automatically picks a.magsrv.com vs a.pemsrv.com ad-provider.js based on zone spec.
  */
 export function ExoClickZone({ zoneSpec, defaultSuffix = '2', classPrefix = 'eas6a97888e', label = '', style = {} }) {
   const hostRef = useRef(null);
   const parsed = splitZoneSpec(zoneSpec, `${classPrefix}${defaultSuffix}`);
 
   useEffect(() => {
-    if (!parsed || !hostRef.current) return;
-    ensureExoScriptLoaded();
+    if (!parsed || parsed.mode === 'pop' || !hostRef.current) return;
+    ensureExoScriptLoaded(parsed.host);
     hostRef.current.innerHTML = '';
     const ins = document.createElement('ins');
     ins.className = parsed.className;
@@ -55,9 +67,9 @@ export function ExoClickZone({ zoneSpec, defaultSuffix = '2', classPrefix = 'eas
     try {
       (window.AdProvider = window.AdProvider || []).push({ serve: {} });
     } catch {}
-  }, [parsed?.className, parsed?.zoneId]);
+  }, [parsed?.host, parsed?.mode, parsed?.className, parsed?.zoneId]);
 
-  if (!parsed) return null;
+  if (!parsed || parsed.mode === 'pop') return null;
 
   return (
     <div
@@ -84,8 +96,9 @@ export function ExoClickZone({ zoneSpec, defaultSuffix = '2', classPrefix = 'eas
 /**
  * Manages global ExoClick overlays on Watch Page for non-VIP users:
  * - Instant Message (Desktop / Mobile)
- * - Fullpage Interstitial (Desktop / Mobile)
- * - Popunder (Strictly 1 popunder per cooldown window, triggered on video click)
+ * - Fullpage Interstitial (Desktop / Mobile separated so layouts never clash)
+ * - Popunder (1x per cooldown window, supports both a.pemsrv.com popMagic/popunder1000.js and standard <ins>)
+ * - Optional 2nd Ad Network script (e.g. Adsterra Social Bar)
  */
 export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = false, onPopunderConsumed }) {
   const isMobile = useIsMobileViewport();
@@ -96,11 +109,13 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
     ? (adsConfig?.mobileInstantMsgZoneId || adsConfig?.webInstantMsgZoneId)
     : (adsConfig?.webInstantMsgZoneId || adsConfig?.mobileInstantMsgZoneId);
   const interstitialSpec = isMobile
-    ? (adsConfig?.mobileInterstitialZoneId || adsConfig?.webInterstitialZoneId)
-    : (adsConfig?.webInterstitialZoneId || adsConfig?.mobileInterstitialZoneId);
+    ? (adsConfig?.mobileInterstitialZoneId || '')
+    : (adsConfig?.webInterstitialZoneId || '');
   const popSpec = isMobile
     ? (adsConfig?.mobilePopunderZoneId || adsConfig?.webPopunderZoneId)
     : (adsConfig?.webPopunderZoneId || adsConfig?.mobilePopunderZoneId);
+
+  const parsedPop = splitZoneSpec(popSpec, `${prefix}31`);
 
   // Inject optional 2nd Ad Network script (e.g. Adsterra Social Bar / Native JS) for non-VIP viewers only
   useEffect(() => {
@@ -127,23 +142,49 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
     try {
       const cooldownMs = (Number(adsConfig.popunderCooldownHours) || 2) * 3600 * 1000;
       const lastPop = Number(localStorage.getItem('fz_last_pop_ts') || '0');
-      if (Date.now() - lastPop >= cooldownMs) {
-        setPopAllowed(true);
-      } else {
-        setPopAllowed(false);
-      }
+      setPopAllowed(Date.now() - lastPop >= cooldownMs);
     } catch {
       setPopAllowed(true);
     }
   }, [adsConfig?.adsEnabled, adsConfig?.popunderCooldownHours, isPremium, popSpec, popunderArmed]);
 
-  // Mark popunder consumed on first click after arming so it never fires 2+ popunders
+  // Inject ExoClick popunder1000.js when pemsrv/magsrv pop mode is armed
   useEffect(() => {
-    if (!popAllowed) return;
+    if (!popAllowed || !parsedPop || parsedPop.mode !== 'pop') return;
+    const adsHost = parsedPop.host === 'pemsrv' ? 'a.pemsrv.com' : 'a.magsrv.com';
+    const synHost = parsedPop.host === 'pemsrv' ? 's.pemsrv.com' : 's.magsrv.com';
+    const freqMin = Math.max(30, Math.round((Number(adsConfig?.popunderCooldownHours) || 2) * 60));
+
+    if (!document.getElementById('popmagicldr')) {
+      const sc = document.createElement('script');
+      sc.id = 'popmagicldr';
+      sc.type = 'application/javascript';
+      sc.async = true;
+      sc.src = `https://${adsHost}/popunder1000.js`;
+      sc.setAttribute('data-msg-idzone', parsedPop.zoneId);
+      sc.setAttribute('data-msg-frequency_period', String(freqMin));
+      sc.setAttribute('data-msg-frequency_count', '1');
+      sc.setAttribute('data-msg-trigger_method', '1');
+      sc.setAttribute('data-msg-new_tab', 'true');
+      sc.setAttribute('data-msg-capping_enabled', 'true');
+      sc.setAttribute('data-msg-chrome_enabled', 'true');
+      sc.setAttribute('data-msg-syndication_host', synHost);
+      document.body.appendChild(sc);
+    }
+  }, [popAllowed, parsedPop?.host, parsedPop?.mode, parsedPop?.zoneId, adsConfig?.popunderCooldownHours]);
+
+  // Mark popunder consumed on first click after arming (and fallback open direct ExoClick pop URL if hosted popunder1000.js didn't fire)
+  useEffect(() => {
+    if (!popAllowed || !parsedPop) return;
     const handleFirstClick = () => {
       try {
         localStorage.setItem('fz_last_pop_ts', String(Date.now()));
       } catch {}
+      if (parsedPop.mode === 'pop' && typeof window.msgJsPop101 === 'undefined') {
+        const synHost = parsedPop.host === 'pemsrv' ? 's.pemsrv.com' : 's.magsrv.com';
+        const popUrl = `https://${synHost}/v1/link.php?idzone=${encodeURIComponent(parsedPop.zoneId)}&type=8&p=${encodeURIComponent(window.location.href)}&cb=${Math.floor(1e9 * Math.random())}`;
+        try { window.open(popUrl, '_blank', 'noopener'); } catch {}
+      }
       setTimeout(() => {
         setPopAllowed(false);
         onPopunderConsumed?.();
@@ -151,19 +192,19 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
     };
     window.addEventListener('click', handleFirstClick, { once: true, capture: true });
     return () => window.removeEventListener('click', handleFirstClick, { capture: true });
-  }, [popAllowed, onPopunderConsumed]);
+  }, [popAllowed, parsedPop?.host, parsedPop?.mode, parsedPop?.zoneId, onPopunderConsumed]);
 
   if (!adsConfig?.adsEnabled || isPremium) return null;
 
   return (
     <>
       {instantSpec && (
-        <ExoClickZone zoneSpec={instantSpec} defaultSuffix="35" classPrefix={prefix} />
+        <ExoClickZone zoneSpec={instantSpec} defaultSuffix="6" classPrefix={prefix} />
       )}
       {interstitialSpec && (
-        <ExoClickZone zoneSpec={interstitialSpec} defaultSuffix="38" classPrefix={prefix} />
+        <ExoClickZone zoneSpec={interstitialSpec} defaultSuffix="35" classPrefix={prefix} />
       )}
-      {popAllowed && popSpec && (
+      {popAllowed && popSpec && parsedPop?.mode !== 'pop' && (
         <ExoClickZone zoneSpec={popSpec} defaultSuffix="31" classPrefix={prefix} />
       )}
     </>

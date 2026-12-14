@@ -23,13 +23,17 @@ const DEFAULT_ADS_CONFIG = {
   mobilePopunderZoneId: '',
   mobileInstantMsgZoneId: '',
   mobileInterstitialZoneId: '',
-  // Video Pre-Roll VAST URLs (e.g. https://s.magsrv.com/splash.php?idzone=...)
+  // Video Pre-Roll + Pause In-Video VAST URLs
   vastUrl: '',
+  pauseVastUrl: '',
   vastFallbackUrl: '',
   // 2nd Ad Network (e.g. Adsterra Social Bar / TrafficStars JS URL — accepts https:// URL or <script src="...">)
   secondNetworkScriptUrl: '',
   popunderCooldownHours: 2,
 };
+
+let cachedAds = null;
+let cachedAdsExp = 0;
 
 function parseHttpsUrl(val) {
   const s = String(val || '').trim();
@@ -45,17 +49,35 @@ function parseHttpsUrl(val) {
   }
 }
 
-let cachedAds = null;
-let cachedAdsExp = 0;
-
+/**
+ * Accepts:
+ *  - Plain numeric Zone ID ("6135224")
+ *  - Stored spec ("eas6a97888e2|6135224", "pemsrv|eas6a97888e35|6135230", "pemsrv|pop|6135226")
+ *  - Full ExoClick <script ... a.pemsrv.com/ad-provider.js><ins class="eas..." data-zoneid="...">
+ *  - Full ExoClick popMagic inline script (containing "idzone": 6135226 and "ads_host": "a.pemsrv.com")
+ */
 function parseZoneId(val) {
   const s = String(val || '').trim();
   if (!s) return '';
-  const clsMatch = s.match(/class=["']([^"']*eas[a-zA-Z0-9_-]+)["']/i);
-  const idMatch = s.match(/data-zoneid=["'](\d+)["']/i) || s.match(/idzone=(\d+)/i);
-  if (idMatch && clsMatch) return `${clsMatch[1].trim()}|${idMatch[1]}`;
-  if (idMatch) return idMatch[1];
+  if (/^(pemsrv|magsrv)\|([a-zA-Z0-9_-]+)\|\d+$/.test(s)) return s;
   if (/^[a-zA-Z0-9_-]+\|\d+$/.test(s)) return s;
+
+  const usesPemsrv = /a\.pemsrv\.com/i.test(s);
+  const popIdMatch = s.match(/["']idzone["']\s*:\s*(\d+)/i);
+  if (popIdMatch && /popMagic|popunder/i.test(s)) {
+    return `${usesPemsrv ? 'pemsrv' : 'magsrv'}|pop|${popIdMatch[1]}`;
+  }
+
+  const clsMatch = s.match(/class=["']([^"']*eas[a-zA-Z0-9_-]+)["']/i);
+  const idMatch = s.match(/data-zoneid=["'](\d+)["']/i) || s.match(/idzone=(\d+)/i) || popIdMatch;
+  if (idMatch && clsMatch) {
+    return usesPemsrv
+      ? `pemsrv|${clsMatch[1].trim()}|${idMatch[1]}`
+      : `${clsMatch[1].trim()}|${idMatch[1]}`;
+  }
+  if (idMatch) {
+    return usesPemsrv ? `pemsrv|pop|${idMatch[1]}` : idMatch[1];
+  }
   return s.replace(/[^\d]/g, '');
 }
 
@@ -106,6 +128,7 @@ export async function PUT(req) {
     mobileInstantMsgZoneId: parseZoneId(body.mobileInstantMsgZoneId),
     mobileInterstitialZoneId: parseZoneId(body.mobileInterstitialZoneId),
     vastUrl: parseHttpsUrl(body.vastUrl),
+    pauseVastUrl: parseHttpsUrl(body.pauseVastUrl),
     vastFallbackUrl: parseHttpsUrl(body.vastFallbackUrl),
     secondNetworkScriptUrl: parseHttpsUrl(body.secondNetworkScriptUrl),
     popunderCooldownHours: Math.max(0.25, Math.min(24, Number(body.popunderCooldownHours) || 2)),

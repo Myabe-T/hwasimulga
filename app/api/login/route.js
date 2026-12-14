@@ -4,6 +4,7 @@ import { SignJWT } from 'jose';
 import { NextResponse } from 'next/server';
 import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason, recordDailyLoginStreak } from '@/lib/redis';
 import { adminLookupUserByEmail, verifyFirebasePassword } from '@/lib/firebaseAdmin';
+import { verifyTurnstileToken } from '@/lib/turnstile';
 
 const SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || 'hwasimulga-super-secret-key-2024'
@@ -23,7 +24,7 @@ export async function POST(req) {
     const rawBody = await req.json();
     
     // Decrypt the payload if it's encrypted
-    let username, password, idToken, fbEmailVerified;
+    let username, password, idToken, fbEmailVerified, turnstileToken;
     if (rawBody.cipher && rawBody.iv) {
       const decrypted = await decryptPayload(rawBody.cipher, rawBody.iv);
       if (!decrypted) return NextResponse.json(await encryptPayload({ error: 'Decryption failed. Check AES key.' }), { status: 400 });
@@ -31,12 +32,20 @@ export async function POST(req) {
       password = decrypted.password;
       idToken = decrypted.idToken || rawBody.idToken;
       fbEmailVerified = decrypted.fbEmailVerified ?? rawBody.fbEmailVerified;
+      turnstileToken = decrypted.turnstileToken || rawBody.turnstileToken;
     } else {
       // Fallback for unencrypted (or if we want to enforce encryption, we could throw here)
       username = rawBody.username;
       password = rawBody.password;
       idToken = rawBody.idToken;
       fbEmailVerified = rawBody.fbEmailVerified;
+      turnstileToken = rawBody.turnstileToken;
+    }
+
+    const clientIp = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+    const tsCheck = await verifyTurnstileToken(turnstileToken, clientIp);
+    if (!tsCheck.ok) {
+      return NextResponse.json(await encryptPayload({ error: tsCheck.error || 'Bot verification failed.', code: 'TURNSTILE_FAILED' }), { status: 400 });
     }
 
     const usernameClean = (username || rawBody.identifier || rawBody.email || '')?.toLowerCase()?.trim();

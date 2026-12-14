@@ -2,12 +2,17 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { decryptPayload, encryptPayload } from '@/lib/crypto';
 import { SignJWT } from 'jose';
+import { verifyTurnstileToken } from '@/lib/turnstile';
 import {
   getRegUsers, saveRegUsers,
   getPendingUsers, savePendingUsers,
   getRegApprovalRequired, getUsers, getSettings,
   linkReferredUser, ensureUserReferralCode,
 } from '@/lib/redis';
+
+const SECRET = new TextEncoder().encode(
+  process.env.JWT_SECRET || 'hwasimulga-super-secret-key-2024'
+);
 
 const ALLOWED_DOMAINS = [
   'gmail.com', 'googlemail.com',
@@ -36,7 +41,7 @@ function generateId() {
 export async function POST(req) {
   try {
     const rawBody = await req.json();
-    let username, email, password, displayName, referralCode;
+    let username, email, password, displayName, referralCode, turnstileToken;
     if (rawBody.cipher && rawBody.iv) {
       const decrypted = await decryptPayload(rawBody.cipher, rawBody.iv);
       if (!decrypted) return NextResponse.json(await encryptPayload({ error: 'Decryption failed. Check AES key.' }), { status: 400 });
@@ -45,12 +50,20 @@ export async function POST(req) {
       password = decrypted.password;
       displayName = decrypted.displayName;
       referralCode = decrypted.referralCode;
+      turnstileToken = decrypted.turnstileToken || rawBody.turnstileToken;
     } else {
       username = rawBody.username;
       email = rawBody.email;
       password = rawBody.password;
       displayName = rawBody.displayName;
       referralCode = rawBody.referralCode;
+      turnstileToken = rawBody.turnstileToken;
+    }
+
+    const clientIp = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+    const tsCheck = await verifyTurnstileToken(turnstileToken, clientIp);
+    if (!tsCheck.ok) {
+      return NextResponse.json(await encryptPayload({ error: tsCheck.error || 'Bot verification failed.', code: 'TURNSTILE_FAILED' }), { status: 400 });
     }
 
     if (!username || !email || !password || !displayName || displayName.trim().length < 2)
@@ -118,13 +131,29 @@ export async function POST(req) {
       await linkReferredUser(newUser.id, referralCode, newUser.username).catch(() => {});
     }
 
-    return NextResponse.json(await encryptPayload({
+    const token = await new SignJWT({
+      sub: newUser.id, username: newUser.username,
+      displayName: newUser.displayName, role: newUser.role, avatar: newUser.avatar,
+    })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt()
+      .setExpirationTime('7d')
+      .sign(SECRET);
+
+    const res = NextResponse.json(await encryptPayload({
       ok: true,
       pending: false,
+      loggedIn: true,
       emailVerified: true,
       username: newUser.username,
       message: 'Registration successful! Welcome to FapZora.'
     }));
+    const isHttps = req.url?.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https';
+    res.cookies.set('hwasi_token', token, {
+      httpOnly: true, secure: Boolean(isHttps),
+      sameSite: 'lax', maxAge: 60 * 60 * 24 * 7, path: '/'
+    });
+    return res;
   } catch (e) {
     return NextResponse.json(await encryptPayload({ error: e.message }), { status: 500 });
   }

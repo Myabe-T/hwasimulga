@@ -867,6 +867,9 @@ export default function WatchPage() {
                 title={title}
                 isPremium={Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')}
                 vastUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastUrl || '') : ''}
+                pauseVastUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.pauseVastUrl || '') : ''}
+                pauseBannerZoneSpec={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (isMobileAdViewport ? (adsConfig.mobileBannerSideZoneId || adsConfig.webBannerSideZoneId || adsConfig.webBannerTopZoneId) : (adsConfig.webBannerSideZoneId || adsConfig.webBannerTopZoneId)) : ''}
+                exoClassPrefix={adsConfig?.exoClassPrefix || 'eas6a97888e'}
                 vastFallbackUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastFallbackUrl || '') : ''}
                 onPlayerInteract={() => setPopunderArmed(true)}
                 autoPlay={true}

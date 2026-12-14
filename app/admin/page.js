@@ -764,9 +764,11 @@ export default function AdminPage() {
     webPopunderZoneId: '', webInstantMsgZoneId: '', webInterstitialZoneId: '',
     mobileBannerTopZoneId: '', mobileBannerSideZoneId: '', mobileBannerBottomZoneId: '',
     mobilePopunderZoneId: '', mobileInstantMsgZoneId: '', mobileInterstitialZoneId: '',
-    vastUrl: '', popunderCooldownHours: 2,
+    vastUrl: '', pauseVastUrl: '', vastFallbackUrl: '', secondNetworkScriptUrl: '', popunderCooldownHours: 2,
   });
   const [adsSaving, setAdsSaving] = useState(false);
+  const [turnstileCfg, setTurnstileCfg] = useState({ enabled: false, siteKey: '', secretKey: '', hasSecret: false, source: 'none' });
+  const [turnstileSaving, setTurnstileSaving] = useState(false);
   // Device message modal
   const [deviceMsgModal, setDeviceMsgModal] = useState(null);
   const [deviceMsgText, setDeviceMsgText] = useState('');
@@ -858,6 +860,7 @@ export default function AdminPage() {
     secureFetch('/api/hwasi/watch-limit').then(x => x.json()).then(d => { if (d.ok) setWatchLimit({ limit: d.limit || 5, guestLimit: d.guestLimit || 2, msg: d.msg || '' }); }).catch(() => { });
     fetch('/api/hwasi/extra-cdn').then(x => x.json()).then(d => setExtraCdnSources(d.sources || [])).catch(() => { });
     fetch('/api/hwasi/ads').then(x => x.json()).then(d => { if (d && typeof d === 'object') setAdsConfig(prev => ({ ...prev, ...d })); }).catch(() => { });
+    fetch('/api/hwasi/turnstile?admin=1').then(x => x.json()).then(d => { if (d && !d.error) setTurnstileCfg(prev => ({ ...prev, ...d })); }).catch(() => { });
   }
 
   async function saveVideoTitle() {
@@ -4034,9 +4037,18 @@ export default function AdminPage() {
                     <label className={styles.fieldLabel}>🎬 ExoClick Video Pre-Roll VAST URL (Video &rarr; In-Stream)</label>
                     <input
                       className="input"
-                      placeholder="https://s.magsrv.com/splash.php?idzone=..."
+                      placeholder="https://s.magsrv.com/v1/vast.php?idz=..."
                       value={adsConfig.vastUrl || ''}
                       onChange={e => setAdsConfig(c => ({ ...c, vastUrl: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>⏸️ In-Video Pause Banner VAST URL (Video &rarr; In-Video Banner)</label>
+                    <input
+                      className="input"
+                      placeholder="https://s.magsrv.com/v1/vast.php?idz=..."
+                      value={adsConfig.pauseVastUrl || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, pauseVastUrl: e.target.value }))}
                     />
                   </div>
                   <div>
@@ -4286,6 +4298,88 @@ export default function AdminPage() {
                     {settings.referralsEnabled ? '🟢 Referrals: ON (Click to Turn OFF)' : '🔴 Referrals: OFF (Click to Turn ON)'}
                   </button>
                 </div>
+              </div>
+
+              {/* ── Cloudflare Turnstile Bot Verification (Login & Register) ── */}
+              <div className={styles.card} style={{ marginTop: 20 }}>
+                <div className={styles.cardHeader}>
+                  <span style={{ fontSize: 22 }}>🛡️</span>
+                  <div style={{ flex: 1 }}>
+                    <h3 className={styles.cardTitle}>Cloudflare Turnstile Bot Verification (Login &amp; Register)</h3>
+                    <p className={styles.cardSub}>Protect /login and /register from bots using free Cloudflare Turnstile (zero third-party CAPTCHA clutter).</p>
+                  </div>
+                  <button
+                    className={turnstileCfg.enabled ? 'btn btn-primary' : 'btn btn-ghost'}
+                    style={{
+                      background: turnstileCfg.enabled ? 'linear-gradient(135deg,#10b981,#059669)' : 'rgba(239,68,68,.16)',
+                      color: turnstileCfg.enabled ? '#fff' : '#fca5a5',
+                      border: turnstileCfg.enabled ? 'none' : '1px solid rgba(239,68,68,.35)',
+                      fontWeight: 800,
+                      padding: '8px 16px',
+                    }}
+                    onClick={() => setTurnstileCfg(c => ({ ...c, enabled: !c.enabled }))}
+                  >
+                    {turnstileCfg.enabled ? '🟢 Bot Check: ON' : '🔴 Bot Check: OFF'}
+                  </button>
+                </div>
+
+                {turnstileCfg.source === 'env' && (
+                  <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(16,185,129,.12)', border: '1px solid rgba(16,185,129,.3)', color: '#6ee7b7', fontSize: 12.5, marginBottom: 12 }}>
+                    ✓ Loaded from Cloudflare Pages Environment Variables (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` &amp; `TURNSTILE_SECRET_KEY`).
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <label className={styles.fieldLabel}>Turnstile Site Key (Public)</label>
+                    <input
+                      className="input"
+                      placeholder="0x4AAAAAAA..."
+                      value={turnstileCfg.siteKey || ''}
+                      onChange={e => setTurnstileCfg(c => ({ ...c, siteKey: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>
+                      Turnstile Secret Key {turnstileCfg.hasSecret ? <span style={{ color: '#4ade80' }}>(Saved ✓ — leave blank to keep)</span> : '(Private)'}
+                    </label>
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder={turnstileCfg.hasSecret ? '•••••••••••• (keep existing)' : '0x4AAAAAAA...'}
+                      value={turnstileCfg.secretKey || ''}
+                      onChange={e => setTurnstileCfg(c => ({ ...c, secretKey: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  className="btn btn-primary"
+                  disabled={turnstileSaving}
+                  onClick={async () => {
+                    setTurnstileSaving(true);
+                    try {
+                      const res = await fetch('/api/hwasi/turnstile', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(turnstileCfg),
+                      });
+                      const d = await res.json();
+                      if (res.ok && d.ok) {
+                        setTurnstileCfg(c => ({ ...c, ...d.config, secretKey: '' }));
+                        flash(d.config.enabled ? '🛡️ Cloudflare Turnstile activated on /login and /register!' : '💾 Turnstile config saved (currently OFF).');
+                      } else {
+                        flash('❌ ' + (d.error || 'Failed to save Turnstile settings'), 'err');
+                      }
+                    } catch {
+                      flash('❌ Network error saving Turnstile settings', 'err');
+                    } finally {
+                      setTurnstileSaving(false);
+                    }
+                  }}
+                >
+                  {turnstileSaving ? 'Saving…' : '💾 Save Turnstile Security Settings'}
+                </button>
               </div>
 
               {/* ── Extra CDN Sources ── */}
