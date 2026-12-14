@@ -32,6 +32,7 @@ export default function RootLayout({ children }) {
     <html lang="en">
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+        <meta name="6a97888e-site-verification" content="72ace07c25921e0dc4168494044c330b" />
       </head>
       <body>
         <SecurityGuard />
