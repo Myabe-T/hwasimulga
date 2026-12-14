@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { ExoClickZone } from './ExoClickAds';
+import { fetchVastAd } from '@/lib/vastClient';
 
 function formatTime(seconds) {
   if (isNaN(seconds) || seconds < 0) return '0:00';
@@ -92,13 +93,12 @@ export default function CustomVideoPlayer({
     if (pauseAdFetchedRef.current) return;
     pauseAdFetchedRef.current = true;
     if (pauseVastUrl) {
-      fetch(`/api/hwasi/vast?url=${encodeURIComponent(pauseVastUrl)}`)
-        .then((r) => r.json())
+      fetchVastAd(pauseVastUrl)
         .then((d) => {
           if (d?.ok && d?.kind === 'banner') {
             setPauseAdBanner(d);
             setPauseAdUseFallback(false);
-            if (d.impression) fetch(d.impression, { mode: 'no-cors' }).catch(() => {});
+            (d.impressions || (d.impression ? [d.impression] : [])).forEach((u) => fetch(u, { mode: 'no-cors' }).catch(() => {}));
           } else if (pauseBannerZoneSpec) {
             setPauseAdUseFallback(true);
           } else {
@@ -169,8 +169,7 @@ export default function CustomVideoPlayer({
     setAdSkipLeft(5);
 
     const tryVast = async (tagUrl) => {
-      const r = await fetch(`/api/hwasi/vast?url=${encodeURIComponent(tagUrl)}`);
-      const d = await r.json();
+      const d = await fetchVastAd(tagUrl);
       if (d?.ok && d?.mediaUrl) return d;
       return null;
     };
@@ -185,9 +184,9 @@ export default function CustomVideoPlayer({
         if (filled) {
           setAdMedia(filled);
           setAdState('playing');
-          if (filled.impression) {
-            fetch(filled.impression, { mode: 'no-cors' }).catch(() => {});
-          }
+          (filled.impressions || (filled.impression ? [filled.impression] : [])).forEach((u) => {
+            fetch(u, { mode: 'no-cors' }).catch(() => {});
+          });
         } else {
           setAdState('done');
         }
