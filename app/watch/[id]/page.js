@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { secureFetch } from '@/lib/crypto';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
+import { ExoClickZone, ExoClickGlobalOverlays, useIsMobileViewport } from '@/components/ExoClickAds';
 import { encodeVideoId, decodeVideoId } from '@/lib/videoToken';
 import { isVideoPremiumLocked } from '@/lib/premiumLock';
 import { getLightFingerprint } from '@/lib/clientFp';
@@ -107,6 +108,9 @@ export default function WatchPage() {
   const [tagError, setTagError] = useState('');
   const [tagSubmitting, setTagSubmitting] = useState(false);
   const [userHasAddedTag, setUserHasAddedTag] = useState(false);
+  const [adsConfig, setAdsConfig] = useState(null);
+  const [popunderArmed, setPopunderArmed] = useState(false);
+  const isMobileAdViewport = useIsMobileViewport();
 
   const thumbSrc = useCallback((id) => {
     return Number(id) >= 10000 ? `/api/hwasi/thumb-extra/${id}` : `/api/hwasi/thumbnail/${id}`;
@@ -120,6 +124,15 @@ export default function WatchPage() {
     window.addEventListener('pageshow', onPageShow);
     return () => window.removeEventListener('pageshow', onPageShow);
   }, []);
+
+  // Arm single frequency-capped ExoClick popunder once video stream loads for non-VIP viewers
+  useEffect(() => {
+    if (src && adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')) {
+      setPopunderArmed(true);
+    } else {
+      setPopunderArmed(false);
+    }
+  }, [src, adsConfig?.adsEnabled, viewInfo?.isPremium, user?.role]);
 
   // 1. Silently replace raw numbers in browser address bar with encrypted "v_..." token
   useEffect(() => {
@@ -141,13 +154,15 @@ export default function WatchPage() {
         const authUser = authRes.auth ? authRes : null;
         setUser(authUser);
 
-        // Fetch titles catalogue, thumbnail IDs, curated sets & settings for related grid
+        // Fetch titles catalogue, thumbnail IDs, curated sets, settings & ads config
         Promise.all([
           fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} })),
           fetch('/api/hwasi/thumbnails').then(r => r.json()).catch(() => ({ ids: [] })),
           fetch('/api/hwasi/curated').then(r => r.json()).catch(() => ({})),
-          secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => ({}))
-        ]).then(([td, th, cd, st]) => {
+          secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => ({})),
+          fetch('/api/hwasi/ads').then(r => r.json()).catch(() => null),
+        ]).then(([td, th, cd, st, ads]) => {
+          if (ads && typeof ads === 'object') setAdsConfig(ads);
           const titles = td.titles || {};
           setAllTitles(titles);
           const curTitle = titles[String(rawVideoId)] || '';
@@ -831,18 +846,44 @@ export default function WatchPage() {
             </div>
           </div>
 
-          {/* Custom Video Player (Responsive Cinema Mode) */}
-          <div className={`player-viewport ${isPortrait ? 'portrait-mode' : 'landscape-mode'}`}>
-            <CustomVideoPlayer
-              key={src || rawVideoId}
-              src={src}
-              videoId={rawVideoId}
-              title={title}
-              isPremium={Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')}
-              autoPlay={true}
-              onAspectChange={({ isPortrait }) => setIsPortrait(Boolean(isPortrait))}
-              onNext={null} /* NO auto-play next video on ended */
+          {/* ── Top Banner Above Video Player (Non-VIP Only) ── */}
+          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (
+            <ExoClickZone
+              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerTopZoneId || adsConfig.webBannerTopZoneId) : adsConfig.webBannerTopZoneId}
+              defaultSuffix="2"
+              classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+              label="Sponsored"
+              style={{ marginBottom: 4 }}
             />
+          )}
+
+          {/* Custom Video Player + Desktop Side Banner */}
+          <div className={`player-stage-grid ${(adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerSideZoneId || adsConfig.mobileBannerSideZoneId)) ? 'has-side-ad' : ''}`}>
+            <div className={`player-viewport ${isPortrait ? 'portrait-mode' : 'landscape-mode'}`}>
+              <CustomVideoPlayer
+                key={src || rawVideoId}
+                src={src}
+                videoId={rawVideoId}
+                title={title}
+                isPremium={Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')}
+                vastUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastUrl || '') : ''}
+                onPlayerInteract={() => setPopunderArmed(true)}
+                autoPlay={true}
+                onAspectChange={({ isPortrait }) => setIsPortrait(Boolean(isPortrait))}
+                onNext={null} /* NO auto-play next video on ended */
+              />
+            </div>
+
+            {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerSideZoneId || adsConfig.mobileBannerSideZoneId) && (
+              <aside className="player-side-ad-col">
+                <ExoClickZone
+                  zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerSideZoneId || adsConfig.webBannerSideZoneId) : adsConfig.webBannerSideZoneId}
+                  defaultSuffix="2"
+                  classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+                  label="Advertisement"
+                />
+              </aside>
+            )}
           </div>
 
           {/* Toast Notification */}
@@ -1074,6 +1115,17 @@ export default function WatchPage() {
             )}
           </section>
 
+          {/* ── Banner Near Comments (Non-VIP Only) ── */}
+          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId) && (
+            <ExoClickZone
+              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerBottomZoneId || adsConfig.webBannerBottomZoneId) : adsConfig.webBannerBottomZoneId}
+              defaultSuffix="2"
+              classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+              label="Sponsored"
+              style={{ margin: '10px 0' }}
+            />
+          )}
+
           {/* ── 2. Comments Section (Positioned at the very bottom) ── */}
           <section ref={commentsSectionRef} className="comments-section">
             <div className="comments-head">
@@ -1130,6 +1182,14 @@ export default function WatchPage() {
           </section>
         </div>
       </main>
+
+      {/* ── ExoClick Global Overlays: Instant Message, Fullpage Interstitial & 1 Popunder on Video Click ── */}
+      <ExoClickGlobalOverlays
+        adsConfig={adsConfig}
+        isPremium={Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')}
+        popunderArmed={popunderArmed}
+        onPopunderConsumed={() => setPopunderArmed(false)}
+      />
 
       {/* ── Report Modal ── */}
       {showReport && (
@@ -1747,6 +1807,40 @@ export default function WatchPage() {
         .edit-tags-action-btn:hover {
           color: #fff;
           background: rgba(255, 255, 255, 0.1);
+        }
+
+        /* ── Player Stage Grid (Video + Desktop Side Banner) ── */
+        .player-stage-grid {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          width: 100%;
+        }
+        .player-stage-grid.has-side-ad {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 300px;
+          align-items: start;
+          gap: 16px;
+        }
+        .player-side-ad-col {
+          width: 300px;
+          min-height: 250px;
+          background: rgba(255, 255, 255, 0.02);
+          border: 1px solid rgba(255, 255, 255, 0.07);
+          border-radius: 12px;
+          padding: 10px 6px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        @media (max-width: 1024px) {
+          .player-stage-grid.has-side-ad {
+            grid-template-columns: 1fr;
+          }
+          .player-side-ad-col {
+            width: 100%;
+            min-height: auto;
+          }
         }
 
         /* ── Player Viewport (Cinema Mode) ── */

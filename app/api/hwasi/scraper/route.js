@@ -140,7 +140,7 @@ export async function GET(req) {
     }
   }
 
-  // ── Mode B: Direct CDN Sequential Probe (like standalone HTML scanner, up to 25 IDs/call) ──
+  // ── Mode B: Lightweight Direct CDN Sequential Probe (ZERO Redis calls, max 8 IDs/call for Cloudflare Worker safety) ──
   if (action === 'cdn-probe') {
     try {
       const idsParam = url.searchParams.get('ids') || '';
@@ -149,24 +149,15 @@ export async function GET(req) {
 
       let cdnIds = [];
       if (idsParam) {
-        cdnIds = idsParam.split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n) && n > 0).slice(0, 25);
+        cdnIds = idsParam.split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n) && n > 0).slice(0, 8);
       } else if (startParam > 0 && endParam >= startParam) {
-        const cappedEnd = Math.min(endParam, startParam + 24);
+        const cappedEnd = Math.min(endParam, startParam + 7);
         for (let i = startParam; i <= cappedEnd; i++) cdnIds.push(i);
       }
 
       if (cdnIds.length === 0) {
         return NextResponse.json({ error: 'Provide valid cdnIds or start/end range' }, { status: 400 });
       }
-
-      const [titlesMap, thumbKeys, rawDeleted] = await Promise.all([
-        getVideoTitles().catch(() => ({})),
-        redis.hkeys(KEYS.THUMBS).catch(() => []),
-        redis.smembers('hwasi:deleted:index').catch(() => []),
-      ]);
-      const titlesSet = new Set(Object.keys(titlesMap || {}));
-      const thumbsSet = new Set((thumbKeys || []).map(String));
-      const deletedSet = new Set((rawDeleted || []).map(String));
 
       const checks = await Promise.allSettled(
         cdnIds.map(async (cdnId) => {
@@ -175,7 +166,7 @@ export async function GET(req) {
           const res = await fetch(cdnUrl, {
             method: 'HEAD',
             headers: { 'User-Agent': UA, 'Referer': cfg.cdnBase + '/' },
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(4000),
           });
           if (!res.ok) return { cdnId, systemId, exists: false, status: res.status };
           const sizeBytes = Number(res.headers.get('content-length') || 0);
@@ -186,10 +177,7 @@ export async function GET(req) {
             sizeBytes,
             cdnUrl,
             site: siteKey,
-            title: titlesMap?.[String(systemId)] || `Exclusive ${cfg.name} Video #${cdnId}`,
-            hasTitle: titlesSet.has(String(systemId)),
-            hasThumb: thumbsSet.has(String(systemId)),
-            isDeleted: deletedSet.has(String(systemId)),
+            title: `Exclusive ${cfg.name} Video #${cdnId}`,
           };
         })
       );
@@ -216,26 +204,24 @@ export async function GET(req) {
   }
 
   const page = Math.max(parseInt(url.searchParams.get('page') || '1', 10), 1);
-  const perPage = Math.min(Math.max(parseInt(url.searchParams.get('perPage') || '10', 10), 3), 15);
+  const perPage = Math.min(Math.max(parseInt(url.searchParams.get('perPage') || '4', 10), 2), 10);
   const deepScan = url.searchParams.get('deep') === 'true';
+  const liteMode = url.searchParams.get('lite') === '1';
 
   try {
-    // 1. Gather ONLY genuinely complete IDs (both title + thumbnail exist, OR deleted) so gaps are NEVER skipped!
-    const [titlesMap, settings, thumbKeys, rawDeleted] = await Promise.all([
-      getVideoTitles().catch(() => ({})),
-      getSettings().catch(() => ({})),
-      redis.hkeys(KEYS.THUMBS).catch(() => []),
-      redis.smembers('hwasi:deleted:index').catch(() => []),
-    ]);
-
-    const titlesSet = new Set(Object.keys(titlesMap || {}));
-    const thumbsSet = new Set((thumbKeys || []).map(String));
-    const deletedSet = new Set((rawDeleted || []).map(String));
-
-    const knownSystemIds = new Set(deletedSet);
-    for (const idStr of titlesSet) {
-      if (thumbsSet.has(idStr)) {
-        knownSystemIds.add(idStr);
+    // When lite=1 (Admin client filters known IDs locally), skip heavy Redis HGETALL/HKEYS to avoid Cloudflare Worker CPU limits!
+    let knownSystemIds = new Set();
+    if (!liteMode) {
+      const [titlesMap, thumbKeys, rawDeleted] = await Promise.all([
+        getVideoTitles().catch(() => ({})),
+        redis.hkeys(KEYS.THUMBS).catch(() => []),
+        redis.smembers('hwasi:deleted:index').catch(() => []),
+      ]);
+      const titlesSet = new Set(Object.keys(titlesMap || {}));
+      const thumbsSet = new Set((thumbKeys || []).map(String));
+      knownSystemIds = new Set((rawDeleted || []).map(String));
+      for (const idStr of titlesSet) {
+        if (thumbsSet.has(idStr)) knownSystemIds.add(idStr);
       }
     }
 
@@ -243,14 +229,15 @@ export async function GET(req) {
     let knownCount = 0;
     let skippedExternalCdn = 0;
 
-    // 2. Fetch single WordPress API page (with embedded featured media + Yoast OG image)
-    const apiUrl = `${cfg.wpApi}?per_page=${perPage}&page=${page}&_embed=wp:featuredmedia&_fields=id,link,title,yoast_head_json,_links,_embedded`;
+    // 2. Fetch fast WP REST page (without slow _embed joins)
+    const apiUrl = `${cfg.wpApi}?per_page=${perPage}&page=${page}&_fields=id,link,title,yoast_head_json`;
     const res = await fetch(apiUrl, {
       headers: {
         'User-Agent': UA,
         'Accept': 'application/json',
         'Referer': cfg.cdnBase,
       },
+      signal: AbortSignal.timeout(5000),
     });
 
     if (!res.ok) {

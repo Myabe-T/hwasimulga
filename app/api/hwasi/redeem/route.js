@@ -85,7 +85,10 @@ export async function POST(req) {
       // Provision membership in Redis
       await setPremium(session.sub, tier, days, `forcloud:${fcData.code}`);
 
-      // Record transaction entry so user and admin see it in Transactions & Key Submissions
+      // Record transaction entry so user and admin see ForCloud purchase date & FapZora activation date
+      const nowIso = new Date().toISOString();
+      const purchasedAt = fcData.purchasedAt || fcData.createdAt || fcData.issuedAt || fcData.paidAt || null;
+      const activatedAt = fcData.redeemedAt || nowIso;
       try {
         const txEntry = JSON.stringify({
           userId: session.sub,
@@ -98,9 +101,11 @@ export async function POST(req) {
           planName,
           days,
           priceINR: fcData.priceINR || (tier === 'pro' ? 599 : tier === 'plus' ? 300 : tier === 'trial' ? 59 : 100),
-          timestamp: fcData.redeemedAt || new Date().toISOString(),
+          purchasedAt,
+          activatedAt,
+          timestamp: activatedAt,
           status: 'approved',
-          approvedAt: fcData.redeemedAt || new Date().toISOString(),
+          approvedAt: activatedAt,
           approvedBy: 'ForCloud License Server',
           notes: `Redeemed ${planName} Plan (${days} Days)`,
         });

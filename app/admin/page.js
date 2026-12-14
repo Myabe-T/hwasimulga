@@ -30,6 +30,7 @@ const pathToTab = {
   'reports': 'reports',
   'deleted': 'deleted',
   'analytics': 'analytics',
+  'ads': 'ads',
   'settings': 'settings',
 };
 
@@ -47,6 +48,7 @@ const tabToPath = {
   'reports': 'reports',
   'deleted': 'deleted',
   'analytics': 'analytics',
+  'ads': 'ads',
   'settings': 'settings',
 };
 
@@ -64,6 +66,7 @@ const NAV = [
   { id: 'reports', icon: IconFlag, label: 'Reports', roles: BOTH },
   { id: 'deleted', icon: IconTrash, label: 'Deleted', roles: BOTH },
   { id: 'analytics', icon: IconChart, label: 'Analytics', roles: BOTH },
+  { id: 'ads', icon: IconFlag, label: 'ExoClick Ads', roles: ['admin'] },
   { id: 'settings', icon: IconSettings, label: 'Settings', roles: ['admin'] },
 ];
 
@@ -236,25 +239,41 @@ export default function AdminPage() {
     let totalScanned = 0;
     let totalKnown = 0;
 
+    // Build known IDs locally ONCE so each Cloudflare Worker call uses zero heavy Redis reads
+    const deletedSet = new Set((settings.deletedIds || []).map(String));
+    const localKnownSet = new Set(deletedSet);
+    for (const idStr of Object.keys(videoTitles || {})) {
+      if (allThumbIds.has(Number(idStr))) localKnownSet.add(idStr);
+    }
+
     try {
-      for (let offset = 0; offset < scrapePages; offset++) {
-        const p = (Number(scrapeStartPage) || 1) + offset;
-        setScrapeLogs(prev => [...prev, '⏳ Scanning WordPress page ' + p + ' (' + (offset + 1) + ' of ' + scrapePages + ')...']);
-        const res = await secureFetch('/api/hwasi/scraper?site=' + scrapeSite + '&page=' + p + '&perPage=12&deep=' + scrapeDeep);
+      const totalWpBatches = Math.max(1, Math.ceil((scrapePages * 12) / 4));
+      for (let offset = 0; offset < totalWpBatches; offset++) {
+        const p = ((Number(scrapeStartPage) || 1) - 1) * 3 + 1 + offset;
+        setScrapeLogs(prev => [...prev, `⏳ Scanning WordPress batch ${offset + 1} of ${totalWpBatches} (4 posts/req, Cloudflare-safe)...`]);
+        const res = await secureFetch('/api/hwasi/scraper?site=' + scrapeSite + '&page=' + p + '&perPage=4&lite=1&deep=' + scrapeDeep);
+        const ctype = res.headers.get('content-type') || '';
+        const txt = await res.text();
+        if (!ctype.includes('application/json')) {
+          throw new Error(`Server returned HTTP ${res.status} (Cloudflare rate/CPU protection). Try fewer pages or retry.`);
+        }
         let data = {};
-        try {
-          const txt = await res.text();
-          data = JSON.parse(txt);
-        } catch (_) {
-          throw new Error('Scraper timed out or remote server returned invalid response. Try scanning 1 or 2 pages.');
+        try { data = JSON.parse(txt); } catch {
+          throw new Error('Invalid JSON response from scraper.');
         }
         if (!res.ok || data.error) throw new Error(data.error || 'Failed to scan page ' + p);
 
         totalScanned += data.scannedPosts || 0;
-        totalKnown += data.knownCount || 0;
-
+        let batchKnown = 0;
         let pageNew = 0;
+
         for (const v of data.newVideos || []) {
+          const strId = String(v.systemId);
+          if (localKnownSet.has(strId)) {
+            batchKnown++;
+            totalKnown++;
+            continue;
+          }
           if (!seenIds.has(v.systemId)) {
             seenIds.add(v.systemId);
             aggregatedVideos.push(v);
@@ -264,7 +283,7 @@ export default function AdminPage() {
 
         setScrapeLogs(prev => [
           ...prev,
-          '  ✓ Page ' + p + ': Scanned ' + data.scannedPosts + ' posts (' + pageNew + ' new, ' + data.knownCount + ' existing' + (data.skippedExternalCdn ? ', ' + data.skippedExternalCdn + ' cross-posted DesiMMS CDN skipped — use Start page 10+ for original HindiBF' : '') + ')'
+          `  ✓ Batch ${offset + 1}: ${data.scannedPosts} posts (${pageNew} new, ${batchKnown} existing${data.skippedExternalCdn ? ', ' + data.skippedExternalCdn + ' cross-posted DesiMMS skipped' : ''})`
         ]);
 
         setScrapeResults({
@@ -280,8 +299,8 @@ export default function AdminPage() {
           setScrapeSelected(new Set(aggregatedVideos.map(v => v.systemId)));
         }
 
-        if (data.stopEarly) {
-          setScrapeLogs(prev => [...prev, '🛑 Reached known videos on page ' + p + '. Stopping scan early.']);
+        if (!scrapeDeep && batchKnown >= 3 && pageNew === 0) {
+          setScrapeLogs(prev => [...prev, `🛑 Hit known videos in batch ${offset + 1}. Stopping scan early.`]);
           break;
         }
 
@@ -372,28 +391,34 @@ export default function AdminPage() {
 
   async function probeCdnBatches(siteKey, idList, siteNameLabel) {
     const foundVideos = [];
-    const BATCH = 20;
+    const BATCH = 6;
     let totalProbed = 0;
     for (let i = 0; i < idList.length; i += BATCH) {
       const slice = idList.slice(i, i + BATCH);
       setScrapeLogs(prev => [...prev, `⏳ Probing CDN #${slice[0]} – #${slice[slice.length - 1]} (${slice.length} IDs)...`]);
       const res = await fetch(`/api/hwasi/scraper?action=cdn-probe&site=${siteKey}&ids=${slice.join(',')}`);
-      const d = await res.json();
+      const ctype = res.headers.get('content-type') || '';
+      const rawTxt = await res.text();
+      if (!ctype.includes('application/json')) {
+        throw new Error(`CDN probe got HTTP ${res.status} (non-JSON). Please refresh & retry.`);
+      }
+      const d = JSON.parse(rawTxt);
       if (!res.ok || d.error) throw new Error(d.error || 'CDN probe failed');
       totalProbed += d.probed || slice.length;
       for (const item of d.found || []) {
+        const sysStr = String(item.systemId);
         foundVideos.push({
           postId: null,
           cdnId: item.cdnId,
           systemId: item.systemId,
-          title: item.title || `Exclusive ${siteNameLabel} Video #${item.cdnId}`,
+          title: videoTitles?.[sysStr] || item.title || `Exclusive ${siteNameLabel} Video #${item.cdnId}`,
           thumbnail: '',
           dataUrl: '',
           cdnUrl: item.cdnUrl,
           postUrl: item.cdnUrl,
           site: siteKey,
-          hasTitle: item.hasTitle,
-          hasThumb: item.hasThumb,
+          hasTitle: Boolean(videoTitles?.[sysStr]),
+          hasThumb: allThumbIds.has(Number(item.systemId)),
           sizeBytes: item.sizeBytes,
         });
       }
@@ -729,9 +754,19 @@ export default function AdminPage() {
   const [adminReplyStatus, setAdminReplyStatus] = useState('replied');
   const [adminReplying, setAdminReplying] = useState(false);
   const [adminReplyMsg, setAdminReplyMsg] = useState(null);
-  // UTR submissions
+  // UTR / Key submissions
   const [utrList, setUtrList] = useState([]);
-  const [utrFilter, setUtrFilter] = useState('pending'); // pending | approved | rejected
+  const [utrFilter, setUtrFilter] = useState('all'); // all | keys | trial | basic | plus | pro
+  // ExoClick Ads Manager state
+  const [adsConfig, setAdsConfig] = useState({
+    adsEnabled: false, exoClassPrefix: 'eas6a97888e',
+    webBannerTopZoneId: '', webBannerSideZoneId: '', webBannerBottomZoneId: '',
+    webPopunderZoneId: '', webInstantMsgZoneId: '', webInterstitialZoneId: '',
+    mobileBannerTopZoneId: '', mobileBannerSideZoneId: '', mobileBannerBottomZoneId: '',
+    mobilePopunderZoneId: '', mobileInstantMsgZoneId: '', mobileInterstitialZoneId: '',
+    vastUrl: '', popunderCooldownHours: 2,
+  });
+  const [adsSaving, setAdsSaving] = useState(false);
   // Device message modal
   const [deviceMsgModal, setDeviceMsgModal] = useState(null);
   const [deviceMsgText, setDeviceMsgText] = useState('');
@@ -822,6 +857,7 @@ export default function AdminPage() {
     fetch('/api/hwasi/tickets').then(x => x.json()).then(d => { if (d.ok) setAdminTickets(d.tickets || []); }).catch(() => { });
     secureFetch('/api/hwasi/watch-limit').then(x => x.json()).then(d => { if (d.ok) setWatchLimit({ limit: d.limit || 5, guestLimit: d.guestLimit || 2, msg: d.msg || '' }); }).catch(() => { });
     fetch('/api/hwasi/extra-cdn').then(x => x.json()).then(d => setExtraCdnSources(d.sources || [])).catch(() => { });
+    fetch('/api/hwasi/ads').then(x => x.json()).then(d => { if (d && typeof d === 'object') setAdsConfig(prev => ({ ...prev, ...d })); }).catch(() => { });
   }
 
   async function saveVideoTitle() {
@@ -3145,9 +3181,10 @@ export default function AdminPage() {
                   {[
                     { key: 'all',      label: '📋 All Payments', color: '#a78bfa', count: utrList.length },
                     { key: 'keys',     label: '🔑 Access Keys',  color: '#38bdf8', count: utrList.filter(u => u.type === 'access_key' || (u.utrId && u.utrId.startsWith('FC-')) || u.code).length },
-                    { key: 'basic',    label: '⚡ Basic',        color: '#7c3aed', count: utrList.filter(u => (u.plan || '').toLowerCase().includes('basic')).length },
-                    { key: 'plus',     label: '🚀 Plus',         color: '#0ea5e9', count: utrList.filter(u => (u.plan || '').toLowerCase().includes('plus')).length },
-                    { key: 'pro',      label: '👑 Pro',          color: '#f59e0b', count: utrList.filter(u => (u.plan || '').toLowerCase().includes('pro')).length },
+                    { key: 'trial',    label: '🔥 Trial Pass',   color: '#ec4899', count: utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('trial')).length },
+                    { key: 'basic',    label: '⚡ Basic',        color: '#7c3aed', count: utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('basic')).length },
+                    { key: 'plus',     label: '🚀 Plus',         color: '#0ea5e9', count: utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('plus')).length },
+                    { key: 'pro',      label: '👑 Pro',          color: '#f59e0b', count: utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('pro')).length },
                   ].map(f => (
                     <button
                       key={f.key}
@@ -3169,9 +3206,10 @@ export default function AdminPage() {
                 {(() => {
                   const filtered = utrFilter === 'all' ? utrList
                     : utrFilter === 'keys' ? utrList.filter(u => u.type === 'access_key' || (u.utrId && u.utrId.startsWith('FC-')) || u.code)
-                    : utrFilter === 'basic' ? utrList.filter(u => (u.plan || '').toLowerCase().includes('basic'))
-                    : utrFilter === 'plus' ? utrList.filter(u => (u.plan || '').toLowerCase().includes('plus'))
-                    : utrList.filter(u => (u.plan || '').toLowerCase().includes('pro'));
+                    : utrFilter === 'trial' ? utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('trial'))
+                    : utrFilter === 'basic' ? utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('basic'))
+                    : utrFilter === 'plus' ? utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('plus'))
+                    : utrList.filter(u => (u.plan || u.planName || '').toLowerCase().includes('pro'));
 
                   if (filtered.length === 0) return (
                     <p style={{ color: 'var(--text3)', textAlign: 'center', padding: '24px 0' }}>
@@ -3188,7 +3226,8 @@ export default function AdminPage() {
                             <th style={{ padding: '10px 10px', textAlign: 'left' }}>Access Key / Code</th>
                             <th style={{ padding: '10px 10px', textAlign: 'left' }}>Plan &amp; Duration</th>
                             <th style={{ padding: '10px 10px', textAlign: 'left' }}>Amount</th>
-                            <th style={{ padding: '10px 10px', textAlign: 'left' }}>Redeemed At</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left' }}>Purchased (ForUs)</th>
+                            <th style={{ padding: '10px 10px', textAlign: 'left' }}>Activated (FapZora)</th>
                             <th style={{ padding: '10px 10px', textAlign: 'left' }}>Status</th>
                           </tr>
                         </thead>
@@ -3197,11 +3236,13 @@ export default function AdminPage() {
                             const isKey = u.type === 'access_key' || (u.utrId && u.utrId.startsWith('FC-')) || u.code;
                             const keyVal = u.code || u.utrId || '—';
                             const planKey = (u.plan || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                            const planColors = { basic: '#7c3aed', plus: '#0ea5e9', pro: '#f59e0b' };
+                            const planColors = { trial: '#ec4899', basic: '#7c3aed', plus: '#0ea5e9', pro: '#f59e0b' };
                             const planColor = planColors[planKey] || '#a78bfa';
-                            const planName = u.planName || (planKey.charAt(0).toUpperCase() + planKey.slice(1));
-                            const days = u.days ? u.days + ' Days' : (planKey === 'pro' ? '730 Days' : planKey === 'plus' ? '90 Days' : '20 Days');
-                            const price = u.priceINR ? '₹' + u.priceINR : (planKey === 'pro' ? '₹599' : planKey === 'plus' ? '₹300' : '₹100');
+                            const planName = u.planName || (planKey === 'trial' ? 'Trial Pass' : (planKey.charAt(0).toUpperCase() + planKey.slice(1)));
+                            const days = u.days ? u.days + ' Days' : (planKey === 'pro' ? '730 Days' : planKey === 'plus' ? '90 Days' : planKey === 'trial' ? '7 Days' : '20 Days');
+                            const price = u.priceINR ? '₹' + u.priceINR : (planKey === 'pro' ? '₹599' : planKey === 'plus' ? '₹300' : planKey === 'trial' ? '₹59' : '₹100');
+                            const activatedRaw = u.activatedAt || u.timestamp;
+                            const purchasedRaw = u.purchasedAt || null;
 
                             return (
                               <tr key={fi} style={{ borderTop: '1px solid rgba(255,255,255,.05)' }}>
@@ -3234,12 +3275,17 @@ export default function AdminPage() {
                                 <td style={{ padding: '12px 10px' }}>
                                   <span style={{ fontSize: 13, fontWeight: 800, color: '#34d399' }}>{price}</span>
                                 </td>
-                                <td style={{ padding: '12px 10px', fontSize: 11, color: 'rgba(255,255,255,.4)', whiteSpace: 'nowrap' }}>
-                                  {u.timestamp ? new Date(u.timestamp).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
+                                <td style={{ padding: '12px 10px', fontSize: 11, color: 'rgba(255,255,255,.5)', whiteSpace: 'nowrap' }}>
+                                  {purchasedRaw
+                                    ? new Date(purchasedRaw).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                                    : (isKey ? 'ForCloud Purchase' : '—')}
+                                </td>
+                                <td style={{ padding: '12px 10px', fontSize: 11, color: 'rgba(255,255,255,.65)', whiteSpace: 'nowrap' }}>
+                                  {activatedRaw ? new Date(activatedRaw).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
                                 </td>
                                 <td style={{ padding: '12px 10px' }}>
                                   <span style={{ padding: '4px 10px', borderRadius: 100, background: 'rgba(16,185,129,.15)', color: '#34d399', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <span>✅</span> {isKey ? 'Activated (ForUs)' : 'Approved'}
+                                    <span>✅</span> {isKey ? 'Activated (ForUs → FapZora)' : 'Approved'}
                                   </span>
                                 </td>
                               </tr>
@@ -3952,6 +3998,162 @@ export default function AdminPage() {
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'ads' && (
+            <div className={styles.fadeIn}>
+              <div className={styles.card} style={{ border: '1px solid rgba(250,204,21,.28)', marginBottom: 20 }}>
+                <div className={styles.cardHeader}>
+                  <span style={{ fontSize: 24 }}>📢</span>
+                  <div style={{ flex: 1 }}>
+                    <h3 className={styles.cardTitle}>ExoClick Ads Manager (Desktop + Mobile + Video Pre-Roll)</h3>
+                    <p className={styles.cardSub}>
+                      Paste either just the numeric Zone ID (e.g. <code>5481920</code>) or the full <code>&lt;ins&gt;</code> embed snippet from ExoClick. VIP, Admin, and Advisor accounts automatically see ZERO ads!
+                    </p>
+                  </div>
+                  <button
+                    className={adsConfig.adsEnabled ? 'btn btn-primary' : 'btn btn-ghost'}
+                    style={{
+                      background: adsConfig.adsEnabled ? 'linear-gradient(135deg,#10b981,#059669)' : 'rgba(239,68,68,.16)',
+                      color: adsConfig.adsEnabled ? '#fff' : '#fca5a5',
+                      border: adsConfig.adsEnabled ? 'none' : '1px solid rgba(239,68,68,.35)',
+                      fontWeight: 800,
+                      padding: '8px 18px',
+                    }}
+                    onClick={() => setAdsConfig(c => ({ ...c, adsEnabled: !c.adsEnabled }))}
+                  >
+                    {adsConfig.adsEnabled ? '🟢 Ads LIVE (Click to Pause)' : '🔴 Ads OFF (Click to Enable)'}
+                  </button>
+                </div>
+
+                {/* Video Pre-Roll VAST + Popunder Timing */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginBottom: 18 }}>
+                  <div>
+                    <label className={styles.fieldLabel}>🎬 Video Pre-Roll VAST URL (5s Skip Before Video)</label>
+                    <input
+                      className="input"
+                      placeholder="https://s.magsrv.com/splash.php?idzone=..."
+                      value={adsConfig.vastUrl || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, vastUrl: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>⏱️ Popunder Cooldown (Hours per 1 Video Click)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="0.25"
+                      max="24"
+                      step="0.25"
+                      value={adsConfig.popunderCooldownHours ?? 2}
+                      onChange={e => setAdsConfig(c => ({ ...c, popunderCooldownHours: Number(e.target.value) || 2 }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>🆔 ExoClick Account Class Prefix</label>
+                    <input
+                      className="input"
+                      placeholder="eas6a97888e"
+                      value={adsConfig.exoClassPrefix || 'eas6a97888e'}
+                      onChange={e => setAdsConfig(c => ({ ...c, exoClassPrefix: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                {/* Desktop vs Mobile Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, marginBottom: 18 }}>
+                  {/* Desktop Column */}
+                  <div style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 14 }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 800, color: '#93c5fd' }}>🖥️ Desktop Zones (&ge; 768px)</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div>
+                        <label className={styles.fieldLabel}>Banner Above Video Player (728×90)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webBannerTopZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webBannerTopZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Side Banner Beside Video (300×250 / 300×600)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webBannerSideZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webBannerSideZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Banner Near Comments (728×90 / Native)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webBannerBottomZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webBannerBottomZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Popunder (1x When Clicking Video)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webPopunderZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webPopunderZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Instant Message</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webInstantMsgZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webInstantMsgZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Desktop Fullpage Interstitial</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.webInterstitialZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, webInterstitialZoneId: e.target.value }))} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mobile Synced Column */}
+                  <div style={{ background: 'rgba(255,255,255,.02)', border: '1px solid rgba(255,255,255,.08)', borderRadius: 12, padding: 14 }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 800, color: '#f9a8d4' }}>📱 Mobile Synced Zones (&lt; 768px)</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Banner Above Video (300×100 / 300×250)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobileBannerTopZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobileBannerTopZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Banner Below Player (300×250)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobileBannerSideZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobileBannerSideZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Banner Near Comments (300×250)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobileBannerBottomZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobileBannerBottomZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Popunder (1x When Clicking Video)</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobilePopunderZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobilePopunderZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Instant Message</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobileInstantMsgZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobileInstantMsgZoneId: e.target.value }))} />
+                      </div>
+                      <div>
+                        <label className={styles.fieldLabel}>Mobile Fullpage Interstitial</label>
+                        <input className="input" placeholder="Zone ID or <ins> tag" value={adsConfig.mobileInterstitialZoneId || ''} onChange={e => setAdsConfig(c => ({ ...c, mobileInterstitialZoneId: e.target.value }))} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  className="btn btn-primary"
+                  disabled={adsSaving}
+                  onClick={async () => {
+                    setAdsSaving(true);
+                    try {
+                      const res = await fetch('/api/hwasi/ads', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(adsConfig),
+                      });
+                      const d = await res.json();
+                      if (res.ok && d.ok) {
+                        setAdsConfig(d.config);
+                        flash('✅ ExoClick Ad Zones & VAST Pre-Roll saved! Test in Incognito on a free video.');
+                      } else {
+                        flash('❌ ' + (d.error || 'Failed to save ads'), 'err');
+                      }
+                    } catch {
+                      flash('❌ Network error saving ads config', 'err');
+                    } finally {
+                      setAdsSaving(false);
+                    }
+                  }}
+                >
+                  {adsSaving ? 'Saving…' : '💾 Save ExoClick Ad Settings'}
+                </button>
               </div>
             </div>
           )}

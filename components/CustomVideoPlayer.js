@@ -21,6 +21,8 @@ export default function CustomVideoPlayer({
   videoId,
   title,
   isPremium = false,
+  vastUrl = '',
+  onPlayerInteract,
   isBookmarked = false,
   onBookmark,
   onDownload,
@@ -66,6 +68,18 @@ export default function CustomVideoPlayer({
   const [vipQualityPrompt, setVipQualityPrompt] = useState(false);
   const [showPreRollNudge, setShowPreRollNudge] = useState(false);
 
+  // VAST Pre-Roll Ad states (for non-VIP viewers when vastUrl is configured)
+  const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'done'
+  const [adMedia, setAdMedia] = useState(null);
+  const [adSkipLeft, setAdSkipLeft] = useState(5);
+  const finishAd = useCallback(() => {
+    setAdState('done');
+    setAdMedia(null);
+    if (videoRef.current && autoPlay) {
+      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+  }, [autoPlay]);
+
   // Controls auto-hide
   const triggerShowControls = useCallback(() => {
     setShowControls(true);
@@ -100,9 +114,54 @@ export default function CustomVideoPlayer({
     triggerShowControls();
   }, [triggerShowControls]);
 
-  // Auto-play when new src arrives + show 5s VIP Unlock Nudge for free viewers
+  // Fetch VAST Pre-Roll Video Ad when non-VIP user opens video
+  useEffect(() => {
+    if (!src || isPremium || !vastUrl) {
+      setAdState('done');
+      setAdMedia(null);
+      return;
+    }
+    let cancelled = false;
+    setAdState('loading');
+    setAdMedia(null);
+    setAdSkipLeft(5);
+
+    fetch(`/api/hwasi/vast?url=${encodeURIComponent(vastUrl)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        if (d?.ok && d?.mediaUrl) {
+          setAdMedia(d);
+          setAdState('playing');
+          if (d.impression) {
+            fetch(d.impression, { mode: 'no-cors' }).catch(() => {});
+          }
+        } else {
+          setAdState('done');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAdState('done');
+      });
+
+    return () => { cancelled = true; };
+  }, [src, isPremium, vastUrl]);
+
+  // Countdown timer for VAST Pre-Roll Skip button
+  useEffect(() => {
+    if (adState !== 'playing') return;
+    if (adSkipLeft <= 0) return;
+    const t = setTimeout(() => setAdSkipLeft((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [adState, adSkipLeft]);
+
+  // Auto-play main video only after Pre-Roll finishes (or immediately if no ad)
   useEffect(() => {
     if (!videoRef.current || !src) return;
+    if (adState !== 'done') {
+      try { videoRef.current.pause(); } catch {}
+      return;
+    }
     setVipQualityPrompt(false);
     if (!isPremium) {
       setShowPreRollNudge(true);
@@ -117,7 +176,7 @@ export default function CustomVideoPlayer({
         videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
       }
     }
-  }, [src, autoPlay, isPremium]);
+  }, [src, autoPlay, isPremium, adState]);
 
   // Keyboard controls
   useEffect(() => {
@@ -436,6 +495,7 @@ export default function CustomVideoPlayer({
   return (
     <div
       ref={playerRef}
+      onClick={() => onPlayerInteract?.()}
       onMouseMove={triggerShowControls}
       onTouchStart={triggerShowControls}
       onContextMenu={(e) => e.preventDefault()}
@@ -458,6 +518,85 @@ export default function CustomVideoPlayer({
         outline: 'none',
       }}
     >
+      {/* ── Real HTML5 VAST Pre-Roll Video Ad Overlay (non-VIP only) ── */}
+      {adState === 'playing' && adMedia?.mediaUrl && !isPremium && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 70,
+            background: '#000',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <video
+            src={adMedia.mediaUrl}
+            autoPlay
+            playsInline
+            onEnded={finishAd}
+            onError={finishAd}
+            onClick={() => {
+              if (adMedia.clickThrough) {
+                window.open(adMedia.clickThrough, '_blank', 'noopener,noreferrer');
+              }
+            }}
+            style={{ width: '100%', height: '100%', objectFit: 'contain', cursor: adMedia.clickThrough ? 'pointer' : 'default' }}
+          />
+          {/* Top-left Ad badge + VIP Skip Nudge */}
+          <div style={{
+            position: 'absolute', top: 12, left: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', zIndex: 72,
+          }}>
+            <span style={{ background: 'rgba(250,204,21,0.92)', color: '#000', fontSize: 11, fontWeight: 900, padding: '3px 8px', borderRadius: 6 }}>
+              AD
+            </span>
+            <a
+              href="/premium"
+              style={{ background: 'rgba(12,4,24,0.88)', border: '1px solid rgba(250,204,21,0.45)', color: '#fde047', fontSize: 11.5, fontWeight: 800, padding: '4px 10px', borderRadius: 999, textDecoration: 'none' }}
+            >
+              Tired of ads? Skip forever — ₹59 Trial →
+            </a>
+          </div>
+          {/* Bottom-left Advertiser Link */}
+          {adMedia.clickThrough && (
+            <a
+              href={adMedia.clickThrough}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                position: 'absolute', bottom: 14, left: 14, zIndex: 72,
+                background: 'rgba(0,0,0,0.75)', border: '1px solid rgba(255,255,255,0.22)', color: '#fff',
+                padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none',
+              }}
+            >
+              Visit Sponsor ↗
+            </a>
+          )}
+          {/* Bottom-right Skip Ad Countdown Button */}
+          <button
+            type="button"
+            disabled={adSkipLeft > 0}
+            onClick={() => { if (adSkipLeft === 0) finishAd(); }}
+            style={{
+              position: 'absolute', bottom: 14, right: 14, zIndex: 72,
+              background: adSkipLeft > 0 ? 'rgba(0,0,0,0.82)' : 'linear-gradient(135deg,#facc15,#eab308)',
+              color: adSkipLeft > 0 ? '#e2e8f0' : '#000',
+              border: adSkipLeft > 0 ? '1px solid rgba(255,255,255,0.25)' : 'none',
+              padding: '8px 16px',
+              borderRadius: 10,
+              fontSize: 13,
+              fontWeight: 900,
+              cursor: adSkipLeft > 0 ? 'default' : 'pointer',
+              boxShadow: adSkipLeft === 0 ? '0 4px 16px rgba(250,204,21,0.4)' : 'none',
+            }}
+          >
+            {adSkipLeft > 0 ? `Skip Ad in ${adSkipLeft}s` : 'Skip Ad ▶▶'}
+          </button>
+        </div>
+      )}
+
       {/* ── Brand Watermark (3D Yellow/White FapZora Pill) ── */}
       <div
         style={{
