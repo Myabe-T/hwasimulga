@@ -9,6 +9,7 @@ import {
   getSettings,
   getVideoTitles,
   setVideoTitle,
+  setVideoTitlesBatch,
   setThumbnail,
   saveExtraThumb,
   getExtraCdnSources,
@@ -127,12 +128,32 @@ export async function GET(req) {
         }
       }
 
+      // Group consecutive missing IDs into clean human-readable ranges (e.g. #1110-#1150, #1269-#1287)
+      const gapRanges = [];
+      for (const m of missingIds) {
+        const last = gapRanges[gapRanges.length - 1];
+        if (last && m.systemId === last.end + 1) {
+          last.end = m.systemId;
+          last.cdnEnd = m.cdnId;
+          last.count += 1;
+        } else {
+          gapRanges.push({
+            start: m.systemId,
+            end: m.systemId,
+            cdnStart: m.cdnId,
+            cdnEnd: m.cdnId,
+            count: 1,
+          });
+        }
+      }
+
       return NextResponse.json({
         ok: true,
         site: siteKey,
         siteName: cfg.name,
         rangesChecked: rangesToCheck,
         missingCount: missingIds.length,
+        gapRanges,
         missing: missingIds,
       });
     } catch (err) {
@@ -443,6 +464,11 @@ export async function POST(req) {
     const settings = await getSettings();
     let settingsChanged = false;
     const importedResults = [];
+    const titleBatch = [];
+    const thumbBatch = {};
+    const cdnBatch = {};
+    let maxHindibfCdn = 0;
+    let maxHindibfSys = 0;
 
     for (const item of items) {
       const siteKey = (item.site || 'desimms').toLowerCase();
@@ -453,7 +479,7 @@ export async function POST(req) {
 
       let dataUrl = item.dataUrl || '';
 
-      // 1. If thumbnail is a remote HTTP URL and no dataUrl is provided, download and convert to base64
+      // 1. If thumbnail is a remote HTTP URL and no dataUrl is provided, download and convert to base64 (bounded 3s timeout)
       if (!dataUrl && item.thumbnail && item.thumbnail.startsWith('http')) {
         try {
           let refererOrigin = cfg.cdnBase;
@@ -464,6 +490,7 @@ export async function POST(req) {
               'Accept': 'image/*,*/*',
               'Referer': refererOrigin,
             },
+            signal: AbortSignal.timeout(3000),
           });
           if (tRes.ok) {
             const buf = await tRes.arrayBuffer();
@@ -476,25 +503,19 @@ export async function POST(req) {
         }
       }
 
-      // 2. Save Title
-      await setVideoTitle(systemId, title);
-
-      // 3. Save Thumbnail & CDN Mapping
-      if (cfg.isExtra || systemId >= 10000) {
-        if (dataUrl) {
-          await saveExtraThumb(systemId, dataUrl);
-        }
-        await redis.hset(KEYS.VIDEO_CDN, {
-          [String(systemId)]: JSON.stringify({ cdn: cfg.isExtra ? 'hindibf' : siteKey, vid: String(cdnId) }),
-        });
-      } else {
-        // Primary CDN (DesiMMS)
-        if (dataUrl) {
-          await setThumbnail(systemId, dataUrl);
-        }
+      titleBatch.push({ id: systemId, title });
+      if (dataUrl) {
+        const b64 = typeof dataUrl === 'string' && dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        if (b64) thumbBatch[String(systemId)] = b64;
       }
 
-      // 4. Update Range cleanly without corrupting primary range or creating phantom gaps
+      if (cfg.isExtra || systemId >= 10000) {
+        cdnBatch[String(systemId)] = JSON.stringify({ cdn: cfg.isExtra ? 'hindibf' : siteKey, vid: String(cdnId) });
+        if (cdnId > maxHindibfCdn) maxHindibfCdn = cdnId;
+        if (systemId > maxHindibfSys) maxHindibfSys = systemId;
+      }
+
+      // Update Range cleanly without corrupting primary range or creating phantom gaps
       if (!cfg.isExtra && systemId < 2000) {
         if (systemId > (settings.end || 0)) {
           settings.end = systemId;
@@ -524,18 +545,6 @@ export async function POST(req) {
           settingsChanged = true;
         }
         settings.extraRanges = extraRanges;
-
-        // Also update extra CDNs registry
-        try {
-          const cdns = await getExtraCdnSources();
-          const hCdn = (cdns || []).find(c => c.cdnId === 'hindibf');
-          if (hCdn) {
-            hCdn.cdnRange = { min: 1, max: Math.max(hCdn.cdnRange?.max || 0, cdnId) };
-            hCdn.systemRange = { start: 10001, end: Math.max(hCdn.systemRange?.end || 10001, systemId) };
-            hCdn.count = hCdn.cdnRange.max;
-            await saveExtraCdnSources(cdns);
-          }
-        } catch {}
       }
 
       importedResults.push({
@@ -545,6 +554,26 @@ export async function POST(req) {
         title,
         hasThumb: Boolean(dataUrl),
       });
+    }
+
+    // Flush batched Redis writes in parallel (single write per structure — avoids Worker CPU/timeout!)
+    const writes = [];
+    if (titleBatch.length > 0) writes.push(setVideoTitlesBatch(titleBatch));
+    if (Object.keys(thumbBatch).length > 0) writes.push(redis.hset(KEYS.THUMBS, thumbBatch));
+    if (Object.keys(cdnBatch).length > 0) writes.push(redis.hset(KEYS.VIDEO_CDN, cdnBatch));
+    await Promise.all(writes);
+
+    if (maxHindibfSys > 0) {
+      try {
+        const cdns = await getExtraCdnSources();
+        const hCdn = (cdns || []).find(c => c.cdnId === 'hindibf');
+        if (hCdn) {
+          hCdn.cdnRange = { min: 1, max: Math.max(hCdn.cdnRange?.max || 0, maxHindibfCdn) };
+          hCdn.systemRange = { start: 10001, end: Math.max(hCdn.systemRange?.end || 10001, maxHindibfSys) };
+          hCdn.count = hCdn.cdnRange.max;
+          await saveExtraCdnSources(cdns);
+        }
+      } catch {}
     }
 
     if (settingsChanged) {

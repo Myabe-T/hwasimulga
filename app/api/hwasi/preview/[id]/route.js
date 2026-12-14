@@ -41,7 +41,7 @@ export async function GET(req, { params }) {
   // 1. Block automated download managers and scrapers (IDM, wget, curl, etc.)
   const userAgent = req.headers.get('user-agent') || '';
   if (/idm|internet\s*download\s*manager|idman|download\s*accelerator|wget|curl|python-requests|aria2|jdownloader/i.test(userAgent)) {
-    return new NextResponse('Access Denied: External download managers are blocked on DesiHawas.', {
+    return new NextResponse('Access Denied: External download managers are blocked on FapZora.', {
       status: 403,
       headers: { 'Content-Type': 'text/plain' },
     });
@@ -100,7 +100,7 @@ export async function GET(req, { params }) {
   }
 
   const headers = {
-    'User-Agent': 'Mozilla/5.0 (compatible; DesiHawasBot/1.0)',
+    'User-Agent': 'Mozilla/5.0 (compatible; FapZoraBot/1.0)',
     ...(range ? { Range: range } : {}),
   };
 

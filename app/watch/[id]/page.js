@@ -2793,10 +2793,10 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
         <h3 className="related-card-title">{title}</h3>
         <div className="related-card-meta">
           {isPremiumVideo ? (
-            <span style={{ color: '#f472b6', fontWeight: 800 }}>DesiHawas · 💎 VIP Premium Only</span>
+            <span style={{ color: '#f472b6', fontWeight: 800 }}>FapZora · 💎 VIP Premium Only</span>
           ) : (user?.role === 'admin' || user?.role === 'advisor')
-            ? `DesiHawas · #${relId}`
-            : 'DesiHawas · Exclusive HD'}
+            ? `FapZora · #${relId}`
+            : 'FapZora · Exclusive HD'}
         </div>
       </div>
     </div>

@@ -8,6 +8,23 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import styles from './gallery.module.css';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
 
+function SaleCountdown() {
+  const calc = () => {
+    const n = Math.floor(Date.now() / 1000);
+    const e = (n - 1704067200) % (34 * 3600);
+    return (34 * 3600) - e;
+  };
+  const [secs, setSecs] = useState(calc);
+  useEffect(() => {
+    const id = setInterval(() => setSecs(calc()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  return <>{`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`}</>;
+}
+
 function getPreviewCdnUrl(id) {
   return `/api/hwasi/preview/${id}`;
 }
@@ -210,12 +227,7 @@ export default function GalleryPage() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Global epoch-based countdown (same for everyone)
-  const EPOCH_START = 1704067200;
-  const PERIOD_SECS = 34 * 3600;
-  const calcSecs = () => { const n = Math.floor(Date.now() / 1000); const e = (n - EPOCH_START) % PERIOD_SECS; return PERIOD_SECS - e; };
-  const [globalSecs, setGlobalSecs] = useState(calcSecs);
-  useEffect(() => { const id = setInterval(() => setGlobalSecs(calcSecs()), 1000); return () => clearInterval(id); }, []);
+  // Global countdown now isolated in <SaleCountdown /> so Gallery does NOT re-render every second on mobile!
 
   // Theme + age gate + cookie on mount
   useEffect(() => {
@@ -274,8 +286,6 @@ export default function GalleryPage() {
     try { localStorage.setItem('dh_cookie', '1'); } catch {}
     setCookieConsent(true);
   }
-  const gH = Math.floor(globalSecs / 3600), gM = Math.floor((globalSecs % 3600) / 60), gS = globalSecs % 60;
-  const globalTimer = `${String(gH).padStart(2, '0')}:${String(gM).padStart(2, '0')}:${String(gS).padStart(2, '0')}`;
 
   useEffect(() => {
     async function init() {
@@ -1242,22 +1252,24 @@ export default function GalleryPage() {
             {!isPrivileged && viewStatus && (
               <a
                 href={!user ? '/login' : '/premium'}
+                className={styles.quotaPill}
                 style={{
-                  fontSize: 11,
-                  fontWeight: 800,
-                  padding: '5px 10px',
-                  borderRadius: 999,
-                  textDecoration: 'none',
                   background: viewStatus.remaining === 0 ? 'rgba(239,68,68,.18)' : 'rgba(124,58,237,.18)',
                   border: `1px solid ${viewStatus.remaining === 0 ? 'rgba(239,68,68,.4)' : 'rgba(139,92,246,.38)'}`,
                   color: viewStatus.remaining === 0 ? '#fca5a5' : '#ddd6fe',
-                  whiteSpace: 'nowrap',
                 }}
                 title={viewStatus.resetLabel ? `Resets in ${viewStatus.resetLabel}` : 'Rolling 24h free video quota'}
               >
-                {!user
-                  ? (viewStatus.remaining === 0 ? `🔒 0 of ${viewStatus.limit ?? 2} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 2} free left`)
-                  : (viewStatus.remaining === 0 ? `⏳ 0 of ${viewStatus.limit ?? 5} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 5} free left today`)}
+                <span className={styles.quotaFull}>
+                  {!user
+                    ? (viewStatus.remaining === 0 ? `🔒 0 of ${viewStatus.limit ?? 2} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 2} free left`)
+                    : (viewStatus.remaining === 0 ? `⏳ 0 of ${viewStatus.limit ?? 5} left · ${viewStatus.resetLabel || '24h'}` : `🎬 ${viewStatus.remaining} of ${viewStatus.limit ?? 5} free left today`)}
+                </span>
+                <span className={styles.quotaShort}>
+                  {!user
+                    ? (viewStatus.remaining === 0 ? `🔒 0/${viewStatus.limit ?? 2}` : `${viewStatus.remaining}/${viewStatus.limit ?? 2}`)
+                    : (viewStatus.remaining === 0 ? `⏳ 0/${viewStatus.limit ?? 5}` : `${viewStatus.remaining}/${viewStatus.limit ?? 5}`)}
+                </span>
               </a>
             )}
             {user && streakInfo && !isPrivileged && (
@@ -1730,7 +1742,7 @@ export default function GalleryPage() {
               This video belongs to our <strong style={{color:'#f59e0b'}}>VIP Collection</strong> (unlocks all 60%+ locked clips + Insta Viral + HD downloads + unlimited daily watches).
             </p>
             <div style={{ background:'rgba(245,158,11,.1)', border:'1px solid rgba(245,158,11,.28)', borderRadius:12, padding:'9px 12px', marginBottom:18, fontSize:12, color:'#fbbf24', fontWeight:700 }}>
-              ⚡ Instant Activation · Starts at just ₹100 (₹5/day) · Sale ends {globalTimer}
+              ⚡ Instant Activation · Starts at just ₹100 (₹5/day) · Sale ends <SaleCountdown />
             </div>
             <button onClick={() => window.location.href='/premium'}
               style={{ width:'100%', padding:'15px 0', borderRadius:12, border:'none', cursor:'pointer', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:800, fontSize:16, marginBottom:10, letterSpacing:.3 }}>
@@ -1756,7 +1768,7 @@ export default function GalleryPage() {
 
             {/* Timer badge */}
             <div style={{ position: 'absolute', top: -18, left: '50%', transform: 'translateX(-50%)', background: 'linear-gradient(90deg,#ec4899,#8b5cf6)', padding: '6px 18px', borderRadius: 20, fontSize: 12, fontWeight: 800, color: '#fff', boxShadow: '0 10px 20px rgba(236,72,153,.4)', letterSpacing: '.05em', whiteSpace: 'nowrap', zIndex: 10 }}>
-              ⏰ LIMITED TIME OFFER: {globalTimer}
+              ⏰ LIMITED TIME OFFER: <SaleCountdown />
             </div>
 
             <div style={{ textAlign: 'center', marginBottom: 16 }}>
@@ -1873,7 +1885,7 @@ export default function GalleryPage() {
               Upgrade to Premium to download videos and watch them offline anytime.
             </p>
             <div style={{ padding: '8px 14px', background: 'rgba(245,158,11,.1)', border: '1px solid rgba(245,158,11,.25)', borderRadius: 12, marginBottom: 16, fontSize: 12, fontWeight: 600 }}>
-              🔥 Flash Sale ends in <strong style={{ fontFamily: 'Courier New', color: '#f59e0b' }}>{globalTimer}</strong>
+              🔥 Flash Sale ends in <strong style={{ fontFamily: 'Courier New', color: '#f59e0b' }}><SaleCountdown /></strong>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(88px,1fr))', gap: 8, marginBottom: 18 }}>
               {[
@@ -1911,7 +1923,7 @@ export default function GalleryPage() {
               Upgrade to Premium for <strong style={{ color: '#4ade80' }}>unlimited bookmarks</strong> + downloads + unlimited watches!
             </p>
             <div style={{ padding: '8px 14px', background: 'rgba(245,158,11,.1)', border: '1px solid rgba(245,158,11,.25)', borderRadius: 12, marginBottom: 16, fontSize: 12, fontWeight: 600 }}>
-              🔥 Sale ends in <strong style={{ fontFamily: 'Courier New', color: '#f59e0b' }}>{globalTimer}</strong>
+              🔥 Sale ends in <strong style={{ fontFamily: 'Courier New', color: '#f59e0b' }}><SaleCountdown /></strong>
             </div>
             <Link href="/premium" style={{ display: 'block', padding: '13px', borderRadius: 12, background: 'linear-gradient(135deg,#7c3aed,#ec4899)', color: '#fff', fontWeight: 800, fontSize: 14, textDecoration: 'none', marginBottom: 8, boxShadow: '0 6px 20px rgba(124,58,237,.4)' }}>
               👑 Upgrade Now →

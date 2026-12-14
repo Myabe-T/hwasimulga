@@ -23,7 +23,7 @@ export async function GET(req) {
       enabled: cfg.enabled,
       siteKey: cfg.enabled ? cfg.siteKey : '',
     }, {
-      headers: { 'Cache-Control': 'public, max-age=15, s-maxage=15' },
+      headers: { 'Cache-Control': 'no-store' },
     });
   } catch {
     return NextResponse.json({ enabled: false, siteKey: '' });

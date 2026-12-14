@@ -41,6 +41,7 @@ export default function RegisterPage() {
   const [showPass, setShowPass] = useState(false);
   const [createdFirebaseUser, setCreatedFirebaseUser] = useState(null);
   const [allowAnyEmail, setAllowAnyEmail] = useState(false);
+  const [referralsEnabled, setReferralsEnabled] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileRequired, setTurnstileRequired] = useState(false);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -83,17 +84,19 @@ export default function RegisterPage() {
       if (d.auth) window.location.href = '/gallery';
     }).catch(() => {});
 
-    // Check if admin has enabled any email domain
+    // Check if admin has enabled any email domain & referrals
     secureFetch('/api/hwasi/settings')
       .then(r => r.json())
       .then(d => {
         if (d?.allowAnyEmailDomain) setAllowAnyEmail(true);
+        setReferralsEnabled(Boolean(d?.referralsEnabled));
       })
       .catch(() => {
         fetch('/api/hwasi/settings')
           .then(r => r.json())
           .then(d => {
             if (d?.allowAnyEmailDomain) setAllowAnyEmail(true);
+            setReferralsEnabled(Boolean(d?.referralsEnabled));
           })
           .catch(() => {});
       });
@@ -190,7 +193,7 @@ export default function RegisterPage() {
           email: form.email.trim().toLowerCase(),
           password: form.password,
           displayName: form.displayName || form.username,
-          referralCode: form.referralCode?.trim()?.toUpperCase() || '',
+          referralCode: referralsEnabled ? (form.referralCode?.trim()?.toUpperCase() || '') : '',
           firebaseUid: fbUser?.uid || null,
           emailVerified: true,
           turnstileToken,
@@ -378,23 +381,25 @@ export default function RegisterPage() {
                   </div>
                 </div>
 
-                <div className={styles.field}>
-                  <label className={styles.label}>
-                    Referral Code <span style={{ color: 'rgba(255,255,255,.4)', fontSize: 11 }}>(Optional)</span>
-                  </label>
-                  <div className={styles.inputWrap}>
-                    <svg className={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/>
-                    </svg>
-                    <input
-                      className={`input ${styles.input}`}
-                      type="text"
-                      placeholder="e.g. DH1A2B3C"
-                      value={form.referralCode}
-                      onChange={e => setForm(p => ({ ...p, referralCode: e.target.value.toUpperCase().trim() }))}
-                    />
+                {referralsEnabled && (
+                  <div className={styles.field}>
+                    <label className={styles.label}>
+                      Referral Code <span style={{ color: 'rgba(255,255,255,.4)', fontSize: 11 }}>(Optional)</span>
+                    </label>
+                    <div className={styles.inputWrap}>
+                      <svg className={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/>
+                      </svg>
+                      <input
+                        className={`input ${styles.input}`}
+                        type="text"
+                        placeholder="e.g. DH1A2B3C"
+                        value={form.referralCode}
+                        onChange={e => setForm(p => ({ ...p, referralCode: e.target.value.toUpperCase().trim() }))}
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {err && <div className={styles.error}>{err}</div>}
 

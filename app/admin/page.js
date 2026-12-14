@@ -179,6 +179,8 @@ export default function AdminPage() {
   const [scrapeLogs, setScrapeLogs] = useState([]);
   const [cdnScanStart, setCdnScanStart] = useState('');
   const [cdnScanEnd, setCdnScanEnd] = useState('');
+  const [gapReport, setGapReport] = useState({ desimms: null, hindibf: null });
+  const [gapsReportLoading, setGapsReportLoading] = useState(false);
 
   // Resend Comeback Email Campaign state (Admin Subscriptions tab)
   const [campaignTarget, setCampaignTarget] = useState('test');
@@ -425,8 +427,29 @@ export default function AdminPage() {
       setScrapeLogs(prev => [...prev, `  ✓ Found ${d.foundCount || 0} real MP4 files (${d.notFound || 0} empty/404)`]);
     }
 
-    // Populate list immediately, then capture crisp JPEG thumbnails 3 at a time via thumb-stream proxy
+    // Populate list immediately, try matching WordPress titles/thumbs for any IDs missing custom titles, then capture crisp JPEG frames
     foundVideos.sort((a, b) => b.systemId - a.systemId);
+    const needWpMatch = foundVideos.some(v => !v.hasTitle);
+    if (needWpMatch) {
+      try {
+        setScrapeLogs(prev => [...prev, `🔎 Checking WordPress posts to match authentic titles & thumbnails...`]);
+        const targetMap = new Map(foundVideos.map(v => [v.systemId, v]));
+        for (let wp = 1; wp <= 4; wp++) {
+          const wRes = await fetch(`/api/hwasi/scraper?site=${siteKey}&page=${wp}&perPage=6&lite=1&deep=true`).catch(() => null);
+          if (!wRes?.ok) break;
+          const wData = await wRes.json().catch(() => null);
+          for (const pv of wData?.newVideos || []) {
+            const match = targetMap.get(pv.systemId);
+            if (match) {
+              if (pv.title) { match.title = pv.title; match.hasTitle = true; }
+              if (pv.thumbnail) { match.thumbnail = pv.thumbnail; }
+            }
+          }
+          if (!wData?.hasMore) break;
+        }
+      } catch {}
+    }
+
     setScrapeResults({
       site: siteKey,
       siteName: siteNameLabel,
@@ -438,13 +461,15 @@ export default function AdminPage() {
     if (foundVideos.length > 0) {
       setScrapeSelected(new Set(foundVideos.map(v => v.systemId)));
       setScrapeLogs(prev => [...prev, `📸 Capturing real frame thumbnails for ${foundVideos.length} videos...`]);
-      const CONC = 3;
+      const CONC = 2;
       let idx = 0;
       async function worker() {
         while (idx < foundVideos.length) {
           const cur = idx++;
           const target = foundVideos[cur];
-          const dataUrl = await captureStreamThumb(target.systemId, 1.5);
+          if (target.thumbnail && target.thumbnail.startsWith('http')) continue;
+          let dataUrl = await captureStreamThumb(target.systemId, 1.5);
+          if (!dataUrl) dataUrl = await captureStreamThumb(target.systemId, 3.5);
           if (dataUrl) {
             target.dataUrl = dataUrl;
             target.thumbnail = dataUrl;
@@ -453,9 +478,25 @@ export default function AdminPage() {
         }
       }
       await Promise.all(Array.from({ length: Math.min(CONC, foundVideos.length) }, () => worker()));
-      setScrapeLogs(prev => [...prev, `✅ Thumbnail capture finished for ${foundVideos.length} videos! Click Import Selected to save all.`]);
+      setScrapeLogs(prev => [...prev, `✅ Ready! Click Import Selected to save all to Redis.`]);
     }
     return foundVideos;
+  }
+
+  async function loadMissingGapReport() {
+    setGapsReportLoading(true);
+    try {
+      const [dRes, hRes] = await Promise.all([
+        fetch('/api/hwasi/scraper?action=gaps&site=desimms').then(r => r.json()).catch(() => null),
+        fetch('/api/hwasi/scraper?action=gaps&site=hindibf').then(r => r.json()).catch(() => null),
+      ]);
+      setGapReport({
+        desimms: dRes?.ok ? dRes : null,
+        hindibf: hRes?.ok ? hRes : null,
+      });
+    } finally {
+      setGapsReportLoading(false);
+    }
   }
 
   async function runDirectCdnScan() {
@@ -582,7 +623,24 @@ export default function AdminPage() {
     setScrapeProgress({ current: 0, total: toImport.length, status: 'Initializing import...' });
 
     let successCount = 0;
-    const BATCH_SIZE = 3;
+    const importedIds = new Set();
+    const BATCH_SIZE = 2;
+
+    const postImportBatch = async (subItems) => {
+      const res = await fetch('/api/hwasi/scraper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'import', videos: subItems }),
+      });
+      const ctype = res.headers.get('content-type') || '';
+      const txt = await res.text();
+      if (!ctype.includes('application/json')) {
+        throw new Error(`HTTP ${res.status} non-JSON response (Worker busy)`);
+      }
+      const d = JSON.parse(txt);
+      if (!res.ok || d.error) throw new Error(d.error || 'Import batch failed');
+      return d;
+    };
 
     try {
       for (let i = 0; i < toImport.length; i += BATCH_SIZE) {
@@ -593,34 +651,44 @@ export default function AdminPage() {
           status: 'Saving batch ' + (Math.floor(i / BATCH_SIZE) + 1) + ' of ' + Math.ceil(toImport.length / BATCH_SIZE) + '...',
         });
 
-        const res = await secureFetch('/api/hwasi/scraper', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'import', videos: batch }),
-        });
-        const resData = await res.json();
-        if (!res.ok || resData.error) throw new Error(resData.error || 'Import batch failed');
-
-        successCount += batch.length;
-        setScrapeLogs(prev => [
-          ...prev,
-          ...batch.map(b => '✓ Saved #' + b.systemId + ' (' + b.site + '): "' + b.title.slice(0, 40) + '" [Thumb + Title + Range]')
-        ]);
-
-        if (resData.updatedSettings) {
-          setSettings(resData.updatedSettings);
+        try {
+          const resData = await postImportBatch(batch);
+          successCount += batch.length;
+          batch.forEach(b => importedIds.add(b.systemId));
+          setScrapeLogs(prev => [
+            ...prev,
+            ...batch.map(b => '✓ Saved #' + b.systemId + ' (' + b.site + '): "' + b.title.slice(0, 40) + '" [Thumb + Title + Range]')
+          ]);
+          if (resData.updatedSettings) setSettings(resData.updatedSettings);
+        } catch (batchErr) {
+          // Automatic per-item fallback if multi-item batch hits Worker payload/CPU limit
+          setScrapeLogs(prev => [...prev, `⚠️ Retrying batch individually (${batchErr.message})...`]);
+          for (const singleItem of batch) {
+            try {
+              const sData = await postImportBatch([singleItem]);
+              successCount += 1;
+              importedIds.add(singleItem.systemId);
+              setScrapeLogs(prev => [...prev, '✓ Saved #' + singleItem.systemId + ': "' + singleItem.title.slice(0, 40) + '"']);
+              if (sData.updatedSettings) setSettings(sData.updatedSettings);
+            } catch (singleErr) {
+              setScrapeLogs(prev => [...prev, '❌ Failed #' + singleItem.systemId + ': ' + singleErr.message]);
+            }
+          }
         }
       }
 
       setScrapeProgress({ current: toImport.length, total: toImport.length, status: 'Done! ' + successCount + ' videos imported.' });
-      flash('🚀 Successfully imported ' + successCount + ' videos! Range and thumbnails updated.');
+      if (successCount > 0) {
+        flash('🚀 Successfully imported ' + successCount + ' videos! Range and thumbnails updated.');
+      } else {
+        flash('❌ No videos could be saved. Check logs below.', 'err');
+      }
 
-      const importedIds = new Set(toImport.map(v => v.systemId));
-      setScrapeResults(prev => ({
+      setScrapeResults(prev => prev ? ({
         ...prev,
         newVideos: prev.newVideos.filter(v => !importedIds.has(v.systemId)),
         newCount: prev.newVideos.filter(v => !importedIds.has(v.systemId)).length,
-      }));
+      }) : prev);
       setScrapeSelected(new Set());
 
       loadAll();
@@ -2527,7 +2595,7 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 14 }}>
                   <span style={{ color: 'var(--text3)', alignSelf: 'center' }}>Quick Presets:</span>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setScrapeSite('desimms'); setCdnScanStart(String((settings.end || 1268) + 1)); setCdnScanEnd(String((settings.end || 1268) + 80)); }}>
                     DesiMMS Next (+80 from #{settings.end || 1268})
@@ -2543,7 +2611,60 @@ export default function AdminPage() {
                   }}>
                     HindiBF Next (+60 after #{((settings.extraRanges?.find(r => r.cdnId === 'hindibf' || r.start >= 10000)?.end || 10823) - 10000)})
                   </button>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={gapsReportLoading} onClick={loadMissingGapReport} style={{ borderColor: 'rgba(250,204,21,.4)', color: '#fde047' }}>
+                    {gapsReportLoading ? '⏳ Checking All Gaps…' : '📋 List All Missing Ranges'}
+                  </button>
                 </div>
+
+                {/* Visual Missing Gap Ranges Report (Click any gap to load into Scanner!) */}
+                {(gapReport.desimms || gapReport.hindibf) && (
+                  <div style={{ background: 'rgba(0,0,0,.3)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 10, padding: 12 }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 8 }}>
+                      📋 Missing Title / Thumbnail Ranges in Database (Click any chip to load into CDN Start/End)
+                    </div>
+                    {['desimms', 'hindibf'].map(sk => {
+                      const rep = gapReport[sk];
+                      if (!rep) return null;
+                      return (
+                        <div key={sk} style={{ marginBottom: 8 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 700, color: sk === 'desimms' ? '#a78bfa' : '#f472b6', marginBottom: 4 }}>
+                            {sk === 'desimms' ? '🌐 DesiMMS' : '🌐 HindiBF'} — {rep.missingCount} missing across {rep.gapRanges?.length || 0} gap range(s):
+                          </div>
+                          {(!rep.gapRanges || rep.gapRanges.length === 0) ? (
+                            <span style={{ fontSize: 11.5, color: '#4ade80' }}>✅ Zero missing gaps in configured ranges!</span>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              {rep.gapRanges.slice(0, 40).map((g, gi) => (
+                                <button
+                                  key={gi}
+                                  type="button"
+                                  onClick={() => {
+                                    setScrapeSite(sk);
+                                    setCdnScanStart(String(g.cdnStart));
+                                    setCdnScanEnd(String(g.cdnEnd));
+                                  }}
+                                  style={{
+                                    padding: '4px 9px',
+                                    borderRadius: 999,
+                                    border: '1px solid rgba(250,204,21,.35)',
+                                    background: 'rgba(250,204,21,.08)',
+                                    color: '#fef08a',
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  title={`System IDs #${g.start}–#${g.end}`}
+                                >
+                                  {g.cdnStart === g.cdnEnd ? `#${g.cdnStart}` : `#${g.cdnStart}–#${g.cdnEnd}`} ({g.count})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Card 2: Discovered Videos & Batch Import */}
@@ -4310,6 +4431,7 @@ export default function AdminPage() {
                   </div>
                   <button
                     className={turnstileCfg.enabled ? 'btn btn-primary' : 'btn btn-ghost'}
+                    disabled={turnstileSaving}
                     style={{
                       background: turnstileCfg.enabled ? 'linear-gradient(135deg,#10b981,#059669)' : 'rgba(239,68,68,.16)',
                       color: turnstileCfg.enabled ? '#fff' : '#fca5a5',
@@ -4317,7 +4439,27 @@ export default function AdminPage() {
                       fontWeight: 800,
                       padding: '8px 16px',
                     }}
-                    onClick={() => setTurnstileCfg(c => ({ ...c, enabled: !c.enabled }))}
+                    onClick={async () => {
+                      const nextEnabled = !turnstileCfg.enabled;
+                      const nextState = { ...turnstileCfg, enabled: nextEnabled };
+                      setTurnstileCfg(nextState);
+                      if (nextState.siteKey && (nextState.secretKey || nextState.hasSecret)) {
+                        setTurnstileSaving(true);
+                        try {
+                          const res = await fetch('/api/hwasi/turnstile', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(nextState),
+                          });
+                          const d = await res.json();
+                          if (res.ok && d.ok) {
+                            setTurnstileCfg(c => ({ ...c, ...d.config, secretKey: '' }));
+                            flash(d.config.enabled ? '🛡️ Cloudflare Turnstile activated ON /login and /register!' : '⏸ Cloudflare Turnstile turned OFF.');
+                          }
+                        } catch {}
+                        setTurnstileSaving(false);
+                      }
+                    }}
                   >
                     {turnstileCfg.enabled ? '🟢 Bot Check: ON' : '🔴 Bot Check: OFF'}
                   </button>
