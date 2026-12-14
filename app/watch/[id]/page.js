@@ -118,6 +118,55 @@ export default function WatchPage() {
   const [streakInfo, setStreakInfo] = useState(null);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [streakClaiming, setStreakClaiming] = useState(false);
+  const [showDownloadVipModal, setShowDownloadVipModal] = useState(false);
+  const [videoDurations, setVideoDurations] = useState({});
+  const [rewardAdOpen, setRewardAdOpen] = useState(false);
+  const [rewardAdCountdown, setRewardAdCountdown] = useState(10);
+  const [rewardClaiming, setRewardClaiming] = useState(false);
+  const [rewardMsg, setRewardMsg] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const reportLearnedDuration = useCallback((vid, sec) => {
+    const clean = Math.round(Number(sec) || 0);
+    if (!vid || clean < 3 || clean > 36000) return;
+    setVideoDurations(prev => (prev[String(vid)] ? prev : { ...prev, [String(vid)]: clean }));
+    fetch('/api/hwasi/durations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: String(vid), duration: clean }),
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!rewardAdOpen || rewardAdCountdown <= 0) return;
+    const t = setTimeout(() => setRewardAdCountdown(s => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [rewardAdOpen, rewardAdCountdown]);
+
+  const handleClaimAdReward = async () => {
+    if (rewardAdCountdown > 0 || rewardClaiming) return;
+    setRewardClaiming(true);
+    setRewardMsg('');
+    try {
+      const r = await secureFetch('/api/hwasi/reward-watch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fingerprint: getLightFingerprint() }),
+      });
+      const d = await r.json();
+      if (d?.ok) {
+        setViewInfo(prev => ({ ...(prev || {}), ...d }));
+        setRewardAdOpen(false);
+        setRetryNonce(n => n + 1);
+      } else {
+        setRewardMsg(d?.alreadyClaimed ? 'Already claimed +2 bonus videos today! Upgrade to VIP or wait for 24h reset.' : 'Could not verify reward, please try again.');
+      }
+    } catch {
+      setRewardMsg('Network error verifying ad reward.');
+    } finally {
+      setRewardClaiming(false);
+    }
+  };
   const [streakBanner, setStreakBanner] = useState('');
 
   useEffect(() => {
@@ -204,8 +253,10 @@ export default function WatchPage() {
           fetch('/api/hwasi/curated').then(r => r.json()).catch(() => ({})),
           secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => ({})),
           fetch('/api/hwasi/ads').then(r => r.json()).catch(() => null),
-        ]).then(([td, th, cd, st, ads]) => {
+          fetch('/api/hwasi/durations').then(r => r.json()).catch(() => ({ durations: {} })),
+        ]).then(([td, th, cd, st, ads, durRes]) => {
           if (ads && typeof ads === 'object') setAdsConfig(ads);
+          if (durRes?.durations) setVideoDurations(prev => ({ ...durRes.durations, ...prev }));
           const titles = td.titles || {};
           setAllTitles(titles);
           const curTitle = titles[String(rawVideoId)] || '';
@@ -297,9 +348,9 @@ export default function WatchPage() {
     }
 
     loadData();
-  }, [rawVideoId]);
+  }, [rawVideoId, retryNonce]);
 
-  // Smart Related Videos: Rank catalogue videos by keyword similarity
+  // Smart Related Videos: Rank catalogue videos by keyword similarity & keep >= 50% Free for non-VIP visitors
   const relatedVideos = useMemo(() => {
     if (!rawVideoId) return [];
     const currentKeywords = extractKeywords(title);
@@ -320,8 +371,28 @@ export default function WatchPage() {
 
     // Sort by keyword match score descending, then fallback to recent IDs
     candidates.sort((a, b) => b.score - a.score || b.id - a.id);
-    return candidates.map(c => c.id);
-  }, [rawVideoId, title, allTitles]);
+
+    const hasFullVip = Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor');
+    if (hasFullVip) {
+      return candidates.map(c => c.id);
+    }
+
+    // Interleave at least 50% Free + 50% VIP so free/guest viewers always see clickable free videos
+    const freeIds = [];
+    const vipIds = [];
+    for (const c of candidates) {
+      if (isVideoPremiumLocked(c.id, watchSettings, watchCurated)) vipIds.push(c.id);
+      else freeIds.push(c.id);
+    }
+    const mixed = [];
+    let fi = 0;
+    let vi = 0;
+    while (fi < freeIds.length || vi < vipIds.length) {
+      if (fi < freeIds.length) mixed.push(freeIds[fi++]);
+      if (vi < vipIds.length) mixed.push(vipIds[vi++]);
+    }
+    return mixed;
+  }, [rawVideoId, title, allTitles, watchSettings, watchCurated, viewInfo?.isPremium, user?.role]);
 
   // Handle Like click (toggles like, hides count for viewers, visible to admin)
   const handleLike = async () => {
@@ -387,16 +458,12 @@ export default function WatchPage() {
     } catch {}
   };
 
-  // Handle Download (Premium only gate, encrypted token)
+  // Handle Download (All users see Download button; non-VIP sees clean Get Premium modal)
   const handleDownload = () => {
-    if (!user) {
-      router.push(`/login?redirect=/watch/${encodedVideoId}`);
-      return;
-    }
     if (viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') {
       window.location.href = `/api/download/${encodedVideoId}`;
     } else {
-      router.push('/premium');
+      setShowDownloadVipModal(true);
     }
   };
 
@@ -554,8 +621,46 @@ export default function WatchPage() {
           <Link href="/register" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15 }}>🚀 Create Free Account ({uLimit}/day)</Link>
           <Link href={`/login?redirect=/watch/${encodedVideoId}`} style={{ padding: '12px 26px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>🔑 Login</Link>
         </div>
-        <Link href="/premium" style={{ marginTop: 14, padding: '10px 22px', borderRadius: 10, border: '1px solid rgba(245,158,11,.4)', background: 'rgba(245,158,11,.12)', color: '#fbbf24', fontWeight: 800, textDecoration: 'none', fontSize: 13 }}>💎 Or Go VIP Unlimited (₹5/day) →</Link>
+        {!viewInfo?.adBonusGranted && (
+          <button
+            type="button"
+            onClick={() => { setRewardAdCountdown(10); setRewardMsg(''); setRewardAdOpen(true); }}
+            style={{ marginTop: 14, padding: '11px 22px', borderRadius: 12, border: '1px solid rgba(56,189,248,.45)', background: 'linear-gradient(135deg, rgba(14,165,233,.22), rgba(139,92,246,.22))', color: '#7dd3fc', fontWeight: 800, fontSize: 13.5, cursor: 'pointer' }}
+          >
+            🎁 Watch 10s Sponsor Ad → Unlock +2 Free Videos Now
+          </button>
+        )}
+        <Link href="/premium" style={{ marginTop: 12, padding: '10px 22px', borderRadius: 10, border: '1px solid rgba(245,158,11,.4)', background: 'rgba(245,158,11,.12)', color: '#fbbf24', fontWeight: 800, textDecoration: 'none', fontSize: 13 }}>💎 Or Go VIP Unlimited (₹59 Trial) →</Link>
         <Link href="/gallery" style={{ marginTop: 18, color: 'rgba(255,255,255,.45)', fontSize: 13, textDecoration: 'none' }}>← Back to Gallery</Link>
+
+        {rewardAdOpen && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(4,0,14,.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}>
+            <div style={{ width: '100%', maxWidth: 400, background: '#110622', border: '1px solid rgba(56,189,248,.4)', borderRadius: 18, padding: 20, textAlign: 'center', position: 'relative' }}>
+              <button type="button" onClick={() => setRewardAdOpen(false)} style={{ position: 'absolute', top: 10, right: 10, width: 28, height: 28, borderRadius: '50%', border: '1px solid rgba(255,255,255,.2)', background: 'rgba(255,255,255,.08)', color: '#fff', cursor: 'pointer' }}>✕</button>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#facc15', marginBottom: 8 }}>SPONSORED REWARD · +2 FREE VIDEOS</div>
+              <div style={{ minHeight: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.35)', borderRadius: 10, marginBottom: 14, padding: 8 }}>
+                {(adsConfig?.webBannerSideZoneId || adsConfig?.mobileBannerSideZoneId || adsConfig?.webBannerTopZoneId) ? (
+                  <ExoClickZone
+                    zoneSpec={isMobileAdViewport ? (adsConfig?.mobileBannerSideZoneId || adsConfig?.webBannerSideZoneId) : (adsConfig?.webBannerSideZoneId || adsConfig?.webBannerTopZoneId)}
+                    defaultSuffix="2"
+                    classPrefix={adsConfig?.exoClassPrefix || 'eas6a97888e'}
+                  />
+                ) : (
+                  <div style={{ fontSize: 13, color: 'rgba(255,255,255,.7)' }}>Sponsored by FapZora Partners</div>
+                )}
+              </div>
+              {rewardMsg && <div style={{ color: '#fca5a5', fontSize: 12.5, marginBottom: 10 }}>{rewardMsg}</div>}
+              <button
+                type="button"
+                disabled={rewardAdCountdown > 0 || rewardClaiming}
+                onClick={handleClaimAdReward}
+                style={{ width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none', background: rewardAdCountdown > 0 ? 'rgba(255,255,255,.12)' : 'linear-gradient(135deg,#06b6d4,#3b82f6)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: rewardAdCountdown > 0 ? 'default' : 'pointer' }}
+              >
+                {rewardAdCountdown > 0 ? `Unlocking +2 Videos in ${rewardAdCountdown}s…` : rewardClaiming ? 'Unlocking…' : '🎁 Claim +2 Free Videos & Play ▶'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -581,15 +686,53 @@ export default function WatchPage() {
           <div style={{ fontWeight: 800, color: '#fbbf24', marginBottom: 4 }}>👑 Why upgrade to VIP Premium?</div>
           <div>• Unlimited videos 24/7 — never wait for timer resets</div>
           <div>• Instant unlock of all 60%+ VIP Exclusive &amp; Insta Viral clips</div>
-          <div>• Offline HD downloads + Zero Ads · Starts at ₹100 (₹5/day)</div>
+          <div>• Offline HD downloads + Zero Ads · Starts at ₹59</div>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
           <Link href="/premium" style={{ padding: '13px 28px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15, boxShadow: '0 8px 25px rgba(236,72,153,.35)' }}>🚀 Unlock Unlimited VIP (from ₹59)</Link>
+          {!viewInfo?.adBonusGranted && (
+            <button
+              type="button"
+              onClick={() => { setRewardAdCountdown(10); setRewardMsg(''); setRewardAdOpen(true); }}
+              style={{ padding: '13px 22px', background: 'linear-gradient(135deg,#0284c7,#4f46e5)', borderRadius: 12, color: '#fff', border: 'none', fontWeight: 800, fontSize: 14, cursor: 'pointer', boxShadow: '0 8px 22px rgba(14,165,233,.35)' }}
+            >
+              🎁 Watch Ad → +2 Free Videos
+            </button>
+          )}
           {watchSettings?.referralsEnabled === true && (
             <Link href="/gallery?view=profile" style={{ padding: '13px 22px', background: 'rgba(139,92,246,.16)', border: '1px solid rgba(139,92,246,.35)', borderRadius: 12, color: '#c4b5fd', fontWeight: 700, textDecoration: 'none', fontSize: 14 }}>🎁 Invite 2 Friends = 10/Day</Link>
           )}
           <Link href="/gallery" style={{ padding: '13px 24px', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 12, color: '#fff', fontWeight: 700, textDecoration: 'none', fontSize: 15 }}>Back to Gallery</Link>
         </div>
+
+        {rewardAdOpen && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(4,0,14,.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}>
+            <div style={{ width: '100%', maxWidth: 400, background: '#110622', border: '1px solid rgba(56,189,248,.4)', borderRadius: 18, padding: 20, textAlign: 'center', position: 'relative' }}>
+              <button type="button" onClick={() => setRewardAdOpen(false)} style={{ position: 'absolute', top: 10, right: 10, width: 28, height: 28, borderRadius: '50%', border: '1px solid rgba(255,255,255,.2)', background: 'rgba(255,255,255,.08)', color: '#fff', cursor: 'pointer' }}>✕</button>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#facc15', marginBottom: 8 }}>SPONSORED REWARD · +2 FREE VIDEOS</div>
+              <div style={{ minHeight: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,.35)', borderRadius: 10, marginBottom: 14, padding: 8 }}>
+                {(adsConfig?.webBannerSideZoneId || adsConfig?.mobileBannerSideZoneId || adsConfig?.webBannerTopZoneId) ? (
+                  <ExoClickZone
+                    zoneSpec={isMobileAdViewport ? (adsConfig?.mobileBannerSideZoneId || adsConfig?.webBannerSideZoneId) : (adsConfig?.webBannerSideZoneId || adsConfig?.webBannerTopZoneId)}
+                    defaultSuffix="2"
+                    classPrefix={adsConfig?.exoClassPrefix || 'eas6a97888e'}
+                  />
+                ) : (
+                  <div style={{ fontSize: 13, color: 'rgba(255,255,255,.7)' }}>Sponsored by FapZora Partners</div>
+                )}
+              </div>
+              {rewardMsg && <div style={{ color: '#fca5a5', fontSize: 12.5, marginBottom: 10 }}>{rewardMsg}</div>}
+              <button
+                type="button"
+                disabled={rewardAdCountdown > 0 || rewardClaiming}
+                onClick={handleClaimAdReward}
+                style={{ width: '100%', padding: '12px 16px', borderRadius: 12, border: 'none', background: rewardAdCountdown > 0 ? 'rgba(255,255,255,.12)' : 'linear-gradient(135deg,#06b6d4,#3b82f6)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: rewardAdCountdown > 0 ? 'default' : 'pointer' }}
+              >
+                {rewardAdCountdown > 0 ? `Unlocking +2 Videos in ${rewardAdCountdown}s…` : rewardClaiming ? 'Unlocking…' : '🎁 Claim +2 Free Videos & Play ▶'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1016,6 +1159,8 @@ export default function WatchPage() {
                 exoClassPrefix={adsConfig?.exoClassPrefix || 'eas6a97888e'}
                 vastFallbackUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastFallbackUrl || '') : ''}
                 onPlayerInteract={() => setPopunderArmed(true)}
+                onDownload={handleDownload}
+                onDurationDetected={(sec) => reportLearnedDuration(rawVideoId, sec)}
                 autoPlay={true}
                 onAspectChange={({ isPortrait }) => setIsPortrait(Boolean(isPortrait))}
                 onNext={null} /* NO auto-play next video on ended */
@@ -1204,16 +1349,15 @@ export default function WatchPage() {
                 <span className="btn-txt">Report</span>
               </button>
 
-              {(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (
-                <button
-                  type="button"
-                  className="action-btn download-highlight"
-                  onClick={handleDownload}
-                >
-                  <span className="btn-icon">⬇</span>
-                  <span className="btn-txt">Download</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="action-btn download-highlight"
+                onClick={handleDownload}
+                title={(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? 'Download HD MP4' : 'VIP Only — Click to Unlock'}
+              >
+                <span className="btn-icon">⬇</span>
+                <span className="btn-txt">{(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? 'Download' : 'Download 💎'}</span>
+              </button>
 
               <button
                 type="button"
@@ -1243,6 +1387,8 @@ export default function WatchPage() {
                   thumbSrc={thumbSrc}
                   user={user}
                   isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
+                  durationSec={videoDurations[String(relId)]}
+                  onDurationLearned={reportLearnedDuration}
                   disablePreview={!hoverPreviewEnabled}
                   activePreviewId={activeRelatedPreviewId}
                   setActivePreviewId={setActiveRelatedPreviewId}
@@ -1492,6 +1638,28 @@ export default function WatchPage() {
                 }}
               >
                 ✕ Maybe Later (Stay Here)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Download VIP Only Modal (Free/Guest clicks Download) ── */}
+      {showDownloadVipModal && (
+        <div className="modal-overlay" onClick={() => setShowDownloadVipModal(false)}>
+          <div className="modal-box" onClick={e => e.stopPropagation()} style={{ position: 'relative', textAlign: 'center', maxWidth: 420 }}>
+            <button type="button" aria-label="Close" onClick={() => setShowDownloadVipModal(false)} style={{ position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#cbd5e1', fontSize: 15, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+            <div style={{ fontSize: 38, marginBottom: 8 }}>⬇️</div>
+            <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 8, color: '#fff' }}>HD Offline Downloads are VIP Only</h3>
+            <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, marginBottom: 18 }}>
+              Free accounts can stream directly inside FapZora. Upgrade to VIP Premium (starting at <strong>₹59</strong>) to unlock instant HD MP4 downloads, 1080p FHD, zero ads &amp; all VIP videos!
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button type="button" onClick={() => { setShowDownloadVipModal(false); router.push('/premium?reason=download'); }} style={{ width: '100%', padding: '12px 16px', borderRadius: 12, background: 'linear-gradient(135deg, #ec4899, #8b5cf6)', color: '#fff', border: 'none', fontWeight: 800, fontSize: 14.5, cursor: 'pointer' }}>
+                👑 Get Premium to Download (₹59+) →
+              </button>
+              <button type="button" onClick={() => setShowDownloadVipModal(false)} style={{ width: '100%', padding: '10px 16px', borderRadius: 12, background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.65)', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+                Keep Watching Free
               </button>
             </div>
           </div>
@@ -2731,7 +2899,15 @@ export default function WatchPage() {
   );
 }
 
-function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
+function formatDurShort(sec) {
+  const s = Math.round(Number(sec) || 0);
+  if (!s || s < 1) return '';
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, durationSec = 0, onDurationLearned, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
   const isHovered = !disablePreview && activePreviewId === relId;
   const [isPlayingFrame, setIsPlayingFrame] = useState(false);
   const [previewPct, setPreviewPct] = useState(0);
@@ -2883,7 +3059,12 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, disabl
       }
     };
 
-    v.addEventListener('loadedmetadata', startPlayback);
+    v.addEventListener('loadedmetadata', () => {
+      if (v.duration > 1 && isFinite(v.duration)) {
+        onDurationLearned?.(relId, Math.round(v.duration));
+      }
+      startPlayback();
+    });
     v.addEventListener('loadeddata', startPlayback);
     v.addEventListener('canplay', startPlayback);
     v.addEventListener('playing', startPlayback);
@@ -2982,6 +3163,10 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, disabl
             playsInline
             webkit-playsinline="true"
             preload="auto"
+            onLoadedMetadata={(e) => {
+              const d = e.currentTarget.duration;
+              if (d > 1 && isFinite(d)) onDurationLearned?.(relId, Math.round(d));
+            }}
             onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
             onTimeUpdate={(e) => {
               setIsPlayingFrame(true);
@@ -3017,7 +3202,7 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, disabl
             }}
           />
         ) : null}
-        <span className="related-badge-dur" style={{ zIndex: 4 }}>720p</span>
+        <span className="related-badge-dur" style={{ zIndex: 4 }}>{durationSec ? formatDurShort(durationSec) : '720p'}</span>
         {isPremiumVideo && (
           <div
             style={{

@@ -31,8 +31,17 @@ function isAllowedReferer(referer) {
  */
 export async function GET(req, { params }) {
   const userAgent = req.headers.get('user-agent') || '';
-  if (/idm|internet\s*download\s*manager|idman|download\s*accelerator|wget|curl|python-requests|aria2|1dm|adm|fdm|flashget|jdownloader/i.test(userAgent)) {
+  if (/idm|internet\s*download\s*manager|idman|download\s*accelerator|wget|curl|python-requests|aria2|1dm|adm|fdm|flashget|jdownloader|yt-dlp|youtube-dl|streamlink|ffmpeg|mister\s*download|flashgot/i.test(userAgent)) {
     return new NextResponse('Access Denied: External download managers are blocked on FapZora.', {
+      status: 403,
+      headers: { 'Content-Type': 'text/plain' },
+    });
+  }
+
+  const reqOrigin = (req.headers.get('origin') || '').toLowerCase();
+  const rawReferer = (req.headers.get('referer') || '').toLowerCase();
+  if (/^(chrome|moz|safari|ms-browser)-?extension:\/\//i.test(reqOrigin) || /^(chrome|moz|safari|ms-browser)-?extension:\/\//i.test(rawReferer)) {
+    return new NextResponse('Forbidden: Browser download extensions are blocked on FapZora.', {
       status: 403,
       headers: { 'Content-Type': 'text/plain' },
     });
@@ -87,6 +96,8 @@ export async function GET(req, { params }) {
     headers: {
       'Cache-Control': 'no-store, no-cache, must-revalidate',
       'X-Robots-Tag': 'noindex, nofollow',
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
     },
   });
 }

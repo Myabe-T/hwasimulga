@@ -18,11 +18,11 @@ const DEFAULT_ADS_CONFIG = {
   webInterstitialZoneId: '',
   // Mobile synced zones
   mobileBannerTopZoneId: '',
-  mobileBannerSideZoneId: '',
+  mobileBannerSideZoneId: 'eas6a97888e10|6135352',
   mobileBannerBottomZoneId: '',
-  mobilePopunderZoneId: '',
-  mobileInstantMsgZoneId: '',
-  mobileInterstitialZoneId: '',
+  mobilePopunderZoneId: 'pemsrv|pop|6135362',
+  mobileInstantMsgZoneId: 'eas6a97888e14|6135364',
+  mobileInterstitialZoneId: 'pemsrv|eas6a97888e33|6135366',
   // Video Pre-Roll + Pause In-Video VAST URLs + Home Push Notification Zone
   vastUrl: '',
   pauseVastUrl: '',

@@ -69,27 +69,32 @@ function getAttr(tagStr, attr) {
 export async function GET(req) {
   const reqUrl = new URL(req.url);
   const target = reqUrl.searchParams.get('url') || '';
+  const wrapperUrl = reqUrl.searchParams.get('wrapperUrl') || '';
 
   if (!target || !isAllowedVastUrl(target)) {
     return NextResponse.json({ ok: false, error: 'Unsupported or invalid VAST URL host' }, { status: 400 });
   }
+  if (wrapperUrl && !isSafeWrapperHopUrl(wrapperUrl)) {
+    return NextResponse.json({ ok: false, error: 'Unsupported wrapper URL' }, { status: 400 });
+  }
 
   try {
-    const ua = req.headers.get('user-agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+    const ua = req.headers.get('user-agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const impressions = [];
     const clickTrackings = [];
-    let currentUrl = target;
+    let currentUrl = wrapperUrl || target;
     let xml = '';
 
-    // Resolve up to 3 Wrapper hops
-    for (let hop = 0; hop < 3; hop++) {
+    // Resolve up to 4 Wrapper hops (with browser headers & wrapperUrl handoff support)
+    for (let hop = 0; hop < 4; hop++) {
       const res = await fetch(currentUrl, {
         headers: {
           'User-Agent': ua,
           'Accept': 'application/xml, text/xml, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
           'Referer': 'https://fapzora.com/',
         },
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(6500),
       });
       if (!res.ok) {
         return NextResponse.json({ ok: false, noFill: true }, { status: 200 });

@@ -105,12 +105,11 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
   const [popAllowed, setPopAllowed] = useState(false);
 
   const prefix = adsConfig?.exoClassPrefix || 'eas6a97888e';
-  // Mobile Watch keeps ONLY Pause Ad + Side/Below Banner + Pre-Roll + Popunder (zero Instant Message / Interstitial lag on mobile!)
   const instantSpec = isMobile
-    ? ''
-    : (adsConfig?.webInstantMsgZoneId || adsConfig?.mobileInstantMsgZoneId);
+    ? (adsConfig?.mobileInstantMsgZoneId || '')
+    : (adsConfig?.webInstantMsgZoneId || '');
   const interstitialSpec = isMobile
-    ? ''
+    ? (adsConfig?.mobileInterstitialZoneId || '')
     : (adsConfig?.webInterstitialZoneId || '');
   const popSpec = isMobile
     ? (adsConfig?.mobilePopunderZoneId || adsConfig?.webPopunderZoneId)

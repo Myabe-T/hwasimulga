@@ -35,6 +35,7 @@ export default function CustomVideoPlayer({
   onPrev,
   onNext,
   onAspectChange,
+  onDurationDetected,
   autoPlay = true,
 }) {
   const videoRef = useRef(null);
@@ -212,16 +213,13 @@ export default function CustomVideoPlayer({
     return () => { cancelled = true; };
   }, [src, isPremium, vastUrl, vastFallbackUrl, pauseBannerZoneSpec]);
 
-  // Countdown timer for Pre-Roll Video & 5s Banner Gate
+  // Countdown timer for Pre-Roll Video & 5s Banner Gate (NEVER auto-skip: waits for user click on Skip Ad!)
   useEffect(() => {
     if (adState !== 'playing' && adState !== 'banner_wait') return;
-    if (adSkipLeft <= 0) {
-      if (adState === 'banner_wait') finishAd();
-      return;
-    }
+    if (adSkipLeft <= 0) return;
     const t = setTimeout(() => setAdSkipLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearTimeout(t);
-  }, [adState, adSkipLeft, finishAd]);
+  }, [adState, adSkipLeft]);
 
   // Auto-play main video only after Pre-Roll finishes (or immediately if no ad)
   useEffect(() => {
@@ -304,9 +302,23 @@ export default function CustomVideoPlayer({
             txt === 'download this video' ||
             txt.includes('download video from this page') ||
             txt.includes('download with idm') ||
+            txt.includes('download best') ||
+            txt.includes('hide the download button in full screen') ||
+            txt.includes('never on fapzora.com') ||
             (txt.includes('download all') && txt.includes('mp4 file'))
           ) {
             el.remove();
+          }
+        }
+        // Purge Mister Download Manager / extension hosts outside player container
+        const bodyKids = document.body?.children || [];
+        for (let i = 0; i < bodyKids.length; i++) {
+          const k = bodyKids[i];
+          if (k.shadowRoot) {
+            const stxt = (k.shadowRoot.textContent || '').toLowerCase();
+            if (stxt.includes('download video') || stxt.includes('1280p') || stxt.includes('download best')) {
+              k.remove();
+            }
           }
         }
       } catch (_) {}
@@ -634,7 +646,7 @@ export default function CustomVideoPlayer({
                   cursor: adSkipLeft > 0 ? 'default' : 'pointer',
                 }}
               >
-                {adSkipLeft > 0 ? `Video starts in ${adSkipLeft}s…` : '▶ Watch Video Now'}
+                {adSkipLeft > 0 ? `Skip Ad in ${adSkipLeft}s` : 'Skip Ad ▶▶'}
               </button>
             </>
           )}
@@ -663,7 +675,15 @@ export default function CustomVideoPlayer({
             webkit-playsinline="true"
             onCanPlay={(e) => { try { e.currentTarget.play().catch(() => {}); } catch {} }}
             onEnded={finishAd}
-            onError={finishAd}
+            onError={() => {
+              if (pauseBannerZoneSpec) {
+                setAdMedia(null);
+                setAdSkipLeft(5);
+                setAdState('banner_wait');
+              } else {
+                finishAd();
+              }
+            }}
             onClick={() => {
               if (adMedia.clickThrough) {
                 window.open(adMedia.clickThrough, '_blank', 'noopener,noreferrer');
@@ -1013,6 +1033,9 @@ export default function CustomVideoPlayer({
           onLoadedMetadata={() => {
             if (videoRef.current) {
               setDuration(videoRef.current.duration || 0);
+              if (onDurationDetected && videoRef.current.duration > 1 && isFinite(videoRef.current.duration)) {
+                onDurationDetected(Math.round(videoRef.current.duration));
+              }
               const vh = videoRef.current.videoHeight;
               const vw = videoRef.current.videoWidth;
               if (vh && vh > 0) setNativeQuality(vh);

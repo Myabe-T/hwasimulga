@@ -151,6 +151,17 @@ export default function GalleryPage() {
   const [streakInfo, setStreakInfo] = useState(null);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [streakClaiming, setStreakClaiming] = useState(false);
+  const [videoDurations, setVideoDurations] = useState({});
+  const reportLearnedDuration = useCallback((vid, sec) => {
+    const clean = Math.round(Number(sec) || 0);
+    if (!vid || clean < 3 || clean > 36000) return;
+    setVideoDurations(prev => (prev[String(vid)] ? prev : { ...prev, [String(vid)]: clean }));
+    fetch('/api/hwasi/durations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: String(vid), duration: clean }),
+    }).catch(() => {});
+  }, []);
   const [referralInfo, setReferralInfo] = useState(null);
   const [streakBanner, setStreakBanner] = useState('');
   const [adsConfig, setAdsConfig] = useState(null);
@@ -354,9 +365,10 @@ export default function GalleryPage() {
       setVideoTitles(titlesObj);
       setAllIds(allVideoIds);
 
-      // Fetch plans, curated sections, and push ad config for all visitors
+      // Fetch plans, curated sections, durations, and push ad config for all visitors
       fetch('/api/hwasi/plans').then(x=>x.json()).then(d=>setPlans(d.plans||null)).catch(()=>{});
       fetch('/api/hwasi/ads').then(x=>x.json()).then(a=>{ if (a && typeof a === 'object') setAdsConfig(a); }).catch(()=>{});
+      fetch('/api/hwasi/durations').then(x=>x.json()).then(dr=>{ if (dr?.durations) setVideoDurations(prev => ({ ...dr.durations, ...prev })); }).catch(()=>{});
       fetch('/api/hwasi/curated').then(x=>x.json()).then(c => {
         setCurated(c.error ? { trending:[], popular:[], instaviral:[], premium:[], fullCollection:[] } : c);
         setCuratedLoading(false);
@@ -990,6 +1002,8 @@ export default function GalleryPage() {
                           showHash={isAdminOrAdvisor}
                           disablePreview={!hoverPreviewEnabled}
                           isPremiumVideo={isVideoPrem}
+                          durationSec={videoDurations[String(id)]}
+                          onDurationLearned={reportLearnedDuration}
                           onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
                           onPlay={() => {
                             setSearchOpen(false);
@@ -1410,6 +1424,8 @@ export default function GalleryPage() {
                         showHash={isAdminOrAdvisor}
                         disablePreview={!hoverPreviewEnabled}
                         isPremiumVideo={isVideoPrem}
+                        durationSec={videoDurations[String(id)]}
+                        onDurationLearned={reportLearnedDuration}
                         onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
                         onPlay={() => {
                           if (isVideoPrem && !isPrivileged) {
@@ -1472,6 +1488,8 @@ export default function GalleryPage() {
                       isAdmin={isAdminOrAdvisor} showHash={isAdminOrAdvisor}
                       disablePreview={!hoverPreviewEnabled}
                       isPremiumVideo={isVideoPrem}
+                      durationSec={videoDurations[String(id)]}
+                      onDurationLearned={reportLearnedDuration}
                       onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
                       onPlay={() => {
                         if (isVideoPrem && !isPrivileged) {
@@ -2123,7 +2141,21 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, streakIn
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]);
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [email, setEmail] = useState(user.email || '');
+  const [accountUsername, setAccountUsername] = useState(user.username || '');
   const [saveMsg, setSaveMsg] = useState('');
+
+  // Load live registered email & username from Redis (/api/hwasi/users/me)
+  useEffect(() => {
+    fetch('/api/hwasi/users/me')
+      .then(r => r.ok ? r.json() : null)
+      .then(me => {
+        if (!me || me.error) return;
+        if (me.username) setAccountUsername(me.username);
+        if (me.displayName !== undefined) setDisplayName(prev => prev || me.displayName || '');
+        if (me.email !== undefined) setEmail(me.email || '');
+      })
+      .catch(() => {});
+  }, []);
   const [sessions, setSessions] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -2350,17 +2382,25 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, streakIn
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
               <div style={{ width: 56, height: 56, borderRadius: 14, background: 'linear-gradient(135deg,#7c3aed,#ec4899)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 800, color: '#fff', flexShrink: 0 }}>{initials}</div>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text1)' }}>{user.displayName || user.username}</div>
-                <div style={{ fontSize: 11, fontWeight: 800, color: viewStatus?.isPremium ? '#a78bfa' : '#f59e0b', textTransform: 'uppercase', letterSpacing: '.06em', marginTop: 2 }}>{planLabel}</div>
+                <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text1)' }}>{displayName || user.displayName || accountUsername || user.username}</div>
+                <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
+                  @{accountUsername || user.username}
+                  {email ? ` · ${email}` : ''}
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: viewStatus?.isPremium ? '#a78bfa' : '#f59e0b', textTransform: 'uppercase', letterSpacing: '.06em', marginTop: 3 }}>{planLabel}</div>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Username</label>
+              <input style={{ ...inp, opacity: 0.78, cursor: 'not-allowed', fontFamily: 'monospace' }} value={`@${accountUsername || user.username || ''}`} readOnly />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
               <div>
                 <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Full Name</label>
                 <input style={inp} value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Your name" />
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Email Address</label>
+                <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'block', marginBottom: 6 }}>Registered Email Address</label>
                 <input style={inp} value={email} onChange={e => setEmail(e.target.value)} placeholder="your@email.com" type="email" />
               </div>
             </div>
@@ -2929,7 +2969,15 @@ function Logo({ size }) {
 }
 
 /* ── VideoCard — TeraViralHub style with Canvas Hover Preview (Blocks IDM Video Capture) ── */
-function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, disablePreview, activePreviewId, setActivePreviewId }) {
+function formatDurGallery(sec) {
+  const s = Math.round(Number(sec) || 0);
+  if (!s || s < 1) return '';
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, durationSec = 0, onDurationLearned, disablePreview, activePreviewId, setActivePreviewId }) {
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState(false);
   const [showCurateMenu, setShowCurateMenu] = useState(false);
@@ -3079,7 +3127,12 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
       }
     };
 
-    v.addEventListener('loadedmetadata', startPlayback);
+    v.addEventListener('loadedmetadata', () => {
+      if (v.duration > 1 && isFinite(v.duration)) {
+        onDurationLearned?.(id, Math.round(v.duration));
+      }
+      startPlayback();
+    });
     v.addEventListener('loadeddata', startPlayback);
     v.addEventListener('canplay', startPlayback);
     v.addEventListener('playing', startPlayback);
@@ -3202,6 +3255,10 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
               playsInline
               webkit-playsinline="true"
               preload="auto"
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                if (d > 1 && isFinite(d)) onDurationLearned?.(id, Math.round(d));
+              }}
               onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
               onTimeUpdate={(e) => {
                 setIsPlayingFrame(true);
@@ -3238,8 +3295,10 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
             />
           ) : null}
 
-          {/* Quality badge */}
-          <div className={styles.qualityBadge} style={{ background: qColor, zIndex: 5 }}>{quality}</div>
+          {/* Quality / Duration badge */}
+          <div className={styles.qualityBadge} style={{ background: durationSec ? 'rgba(0,0,0,0.82)' : qColor, zIndex: 5 }}>
+            {durationSec ? `⏱ ${formatDurGallery(durationSec)}` : quality}
+          </div>
 
           {/* VIP Premium Badge on Thumbnail */}
           {isPremiumVideo && (
