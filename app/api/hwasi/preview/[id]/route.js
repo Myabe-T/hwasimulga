@@ -81,20 +81,17 @@ export async function GET(req, { params }) {
 
   let range = req.headers.get('Range') || req.headers.get('range');
   
-  // Range handling:
-  // - Initial request with no range or bytes=0- → cap to first 1MB for instant sub-second preview start
-  // - Suffix range (bytes=-500000) for reading tail moov metadata → forward directly
-  // - Other range requests → cap slice to max 1MB
+  // Initial request with no range or bytes=0- → cap to fast 384KB for rapid sub-second preview start
   if (!range || range === 'bytes=0-') {
-    range = 'bytes=0-1048575';
+    range = 'bytes=0-393215';
   } else if (/^bytes=-\d+$/.test(range)) {
     // Suffix range allowed as-is (used by MP4 demuxer to find tail moov)
   } else {
     const match = range.match(/bytes=(\d+)-(\d*)/);
     if (match) {
       const start = parseInt(match[1], 10);
-      const end = match[2] ? parseInt(match[2], 10) : start + 1048575;
-      const cappedEnd = Math.min(end, start + 1048575);
+      const end = match[2] ? parseInt(match[2], 10) : start + 524287;
+      const cappedEnd = Math.min(end, start + 524287);
       range = `bytes=${start}-${cappedEnd}`;
     }
   }

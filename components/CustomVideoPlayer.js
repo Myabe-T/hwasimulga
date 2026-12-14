@@ -74,11 +74,13 @@ export default function CustomVideoPlayer({
   const [vipQualityPrompt, setVipQualityPrompt] = useState(false);
   const [showPreRollNudge, setShowPreRollNudge] = useState(false);
 
-  // VAST Pre-Roll Ad states (for non-VIP viewers when vastUrl is configured)
-  const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'done'
+  // VAST Pre-Roll Ad states (for non-VIP viewers: guaranteed 5s ad gate while main video buffers underneath!)
+  const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'banner_wait' | 'done'
   const [adMedia, setAdMedia] = useState(null);
   const [adSkipLeft, setAdSkipLeft] = useState(5);
   const [adMuted, setAdMuted] = useState(true);
+  const adStateRef = useRef('done');
+  useEffect(() => { adStateRef.current = adState; }, [adState]);
 
   // In-Video Pause Banner Ad state (triggered on pause for non-VIP viewers)
   const [pauseAdOpen, setPauseAdOpen] = useState(false);
@@ -157,9 +159,9 @@ export default function CustomVideoPlayer({
     triggerShowControls();
   }, [triggerShowControls]);
 
-  // Fetch VAST Pre-Roll Video Ad when non-VIP user opens video (with 2nd-network VAST fallback on no-fill)
+  // Fetch VAST Pre-Roll Video Ad when non-VIP user opens video (with 5s Banner Ad gate fallback if VAST has no-fill)
   useEffect(() => {
-    if (!src || isPremium || (!vastUrl && !vastFallbackUrl)) {
+    if (!src || isPremium || (!vastUrl && !vastFallbackUrl && !pauseBannerZoneSpec)) {
       setAdState('done');
       setAdMedia(null);
       return;
@@ -188,24 +190,38 @@ export default function CustomVideoPlayer({
           (filled.impressions || (filled.impression ? [filled.impression] : [])).forEach((u) => {
             fetch(u, { mode: 'no-cors' }).catch(() => {});
           });
+        } else if (pauseBannerZoneSpec) {
+          // Guaranteed 5-second Sponsored Ad Gate while main video buffers cleanly behind it
+          setAdSkipLeft(5);
+          setAdState('banner_wait');
         } else {
           setAdState('done');
         }
       } catch {
-        if (!cancelled) setAdState('done');
+        if (!cancelled) {
+          if (pauseBannerZoneSpec) {
+            setAdSkipLeft(5);
+            setAdState('banner_wait');
+          } else {
+            setAdState('done');
+          }
+        }
       }
     })();
 
     return () => { cancelled = true; };
-  }, [src, isPremium, vastUrl, vastFallbackUrl]);
+  }, [src, isPremium, vastUrl, vastFallbackUrl, pauseBannerZoneSpec]);
 
-  // Countdown timer for VAST Pre-Roll Skip button
+  // Countdown timer for Pre-Roll Video & 5s Banner Gate
   useEffect(() => {
-    if (adState !== 'playing') return;
-    if (adSkipLeft <= 0) return;
+    if (adState !== 'playing' && adState !== 'banner_wait') return;
+    if (adSkipLeft <= 0) {
+      if (adState === 'banner_wait') finishAd();
+      return;
+    }
     const t = setTimeout(() => setAdSkipLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearTimeout(t);
-  }, [adState, adSkipLeft]);
+  }, [adState, adSkipLeft, finishAd]);
 
   // Auto-play main video only after Pre-Roll finishes (or immediately if no ad)
   useEffect(() => {
@@ -570,6 +586,61 @@ export default function CustomVideoPlayer({
         outline: 'none',
       }}
     >
+      {/* ── VAST Pre-Roll Loading / Banner Ad 5s Gate (Buffers main video silently in background!) ── */}
+      {(adState === 'loading' || (adState === 'banner_wait' && pauseBannerZoneSpec)) && !isPremium && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 70,
+            background: '#060010',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '14px',
+            gap: '10px',
+          }}
+        >
+          {adState === 'loading' ? (
+            <div style={{ textAlign: 'center', color: '#e2e8f0' }}>
+              <div style={{ width: 34, height: 34, border: '3px solid rgba(250,204,21,0.25)', borderTop: '3px solid #facc15', borderRadius: '50%', animation: 'spin .75s linear infinite', margin: '0 auto 10px' }} />
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fde047' }}>Loading Sponsor Ad &amp; Buffering HD Video…</div>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ background: '#facc15', color: '#000', fontSize: 10.5, fontWeight: 900, padding: '2px 8px', borderRadius: 5 }}>SPONSORED AD</span>
+                <a href="/premium" style={{ fontSize: 11.5, fontWeight: 800, color: '#f472b6', textDecoration: 'none' }}>
+                  💎 Skip ads forever — ₹59 Trial →
+                </a>
+              </div>
+              <div style={{ maxWidth: '340px', width: '100%', display: 'flex', justifyContent: 'center' }}>
+                <ExoClickZone zoneSpec={pauseBannerZoneSpec} defaultSuffix="2" classPrefix={exoClassPrefix} />
+              </div>
+              <button
+                type="button"
+                disabled={adSkipLeft > 0}
+                onClick={() => { if (adSkipLeft === 0) finishAd(); }}
+                style={{
+                  background: adSkipLeft > 0 ? 'rgba(255,255,255,0.1)' : 'linear-gradient(135deg,#facc15,#eab308)',
+                  color: adSkipLeft > 0 ? '#e2e8f0' : '#000',
+                  border: adSkipLeft > 0 ? '1px solid rgba(255,255,255,0.25)' : 'none',
+                  padding: '8px 18px',
+                  borderRadius: 10,
+                  fontSize: 13,
+                  fontWeight: 900,
+                  cursor: adSkipLeft > 0 ? 'default' : 'pointer',
+                }}
+              >
+                {adSkipLeft > 0 ? `Video starts in ${adSkipLeft}s…` : '▶ Watch Video Now'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* ── Real HTML5 VAST Pre-Roll Video Ad Overlay (non-VIP only) ── */}
       {adState === 'playing' && adMedia?.mediaUrl && !isPremium && (
         <div
@@ -930,7 +1001,8 @@ export default function CustomVideoPlayer({
         <video
           ref={videoRef}
           src={src}
-          autoPlay={autoPlay}
+          autoPlay={autoPlay && adState === 'done'}
+          preload="auto"
           playsInline
           controlsList="nodownload nofullscreen noremoteplayback"
           disablePictureInPicture
@@ -953,13 +1025,15 @@ export default function CustomVideoPlayer({
                   onAspectChange({ isPortrait: portrait, ratio, width: vw, height: vh });
                 }
               }
-              if (autoPlay) {
+              if (autoPlay && adStateRef.current === 'done') {
                 videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+              } else {
+                try { videoRef.current.pause(); } catch {}
               }
             }
           }}
           onCanPlay={() => {
-            if (autoPlay && videoRef.current && videoRef.current.paused) {
+            if (autoPlay && adStateRef.current === 'done' && videoRef.current && videoRef.current.paused) {
               videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
             }
           }}

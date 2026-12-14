@@ -2,7 +2,7 @@ export const runtime = 'edge';
 
 import { SignJWT } from 'jose';
 import { NextResponse } from 'next/server';
-import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason, recordDailyLoginStreak } from '@/lib/redis';
+import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason, getUserStreakStatus } from '@/lib/redis';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 
 const SECRET = new TextEncoder().encode(
@@ -118,8 +118,8 @@ export async function POST(req) {
     // ── 4b. Email verification check removed: instant login for all users ──
 
 
-    // ── 5. Record 7-Day Login Streak & Issue JWT token ──
-    const streakInfo = await recordDailyLoginStreak(user.id).catch(() => null);
+    // ── 5. Read 7-Day Login Streak status (explicit user click required to claim today's check-in!) & Issue JWT token ──
+    const streakInfo = await getUserStreakStatus(user.id).catch(() => null);
 
     const token = await new SignJWT({
       sub: user.id, username: user.username,

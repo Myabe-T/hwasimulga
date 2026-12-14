@@ -149,9 +149,18 @@ export default function GalleryPage() {
   const [hoverPreviewEnabled, setHoverPreviewEnabled] = useState(true); // Toggle hover preview on/off
   const [quickCurateFlash, setQuickCurateFlash] = useState(''); // flash toast for quick curate
   const [streakInfo, setStreakInfo] = useState(null);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [streakClaiming, setStreakClaiming] = useState(false);
   const [referralInfo, setReferralInfo] = useState(null);
   const [streakBanner, setStreakBanner] = useState('');
   const [adsConfig, setAdsConfig] = useState(null);
+  const [isDesktopAds, setIsDesktopAds] = useState(false);
+  useEffect(() => {
+    const chk = () => setIsDesktopAds(window.innerWidth >= 768);
+    chk();
+    window.addEventListener('resize', chk);
+    return () => window.removeEventListener('resize', chk);
+  }, []);
   const tabPillRef = useRef(null);
 
   // Auto-scroll active tab into view on mobile and tablet
@@ -382,12 +391,12 @@ export default function GalleryPage() {
         }
       }
 
-      // ── PHASE 2: load auth-gated data + daily streak + referral status in background ──
+      // ── PHASE 2: load auth-gated data + daily streak STATUS (click 🔥 button to check in!) + referral status ──
       Promise.all([
         fetch('/api/hwasi/history/me').then(x=>x.json()).catch(()=>[]),
         secureFetch('/api/hwasi/views', fpHeader).then(x=>x.json()).catch(()=>({ allowed:true })),
         fetch('/api/hwasi/bookmarks').then(x=>x.json()).catch(()=>({ ids:[] })),
-        fetch('/api/hwasi/streak', { method: 'POST' }).then(x=>x.json()).catch(()=>null),
+        fetch('/api/hwasi/streak').then(x=>x.json()).catch(()=>null),
         fetch('/api/hwasi/referrals').then(x=>x.json()).catch(()=>null),
       ]).then(([h, vs, bm, stData, refData]) => {
         setMyHistory(Array.isArray(h) ? h : []);
@@ -396,10 +405,6 @@ export default function GalleryPage() {
         setBookmarks(new Set((bm.ids || []).map(Number)));
         if (stData?.ok) {
           setStreakInfo(stData);
-          if (stData.justUnlockedVip) {
-            setStreakBanner('🔥 7-Day Login Streak Complete! You just unlocked 1 FREE Day of VIP Premium!');
-            setIsPremium(true);
-          }
         }
         if (refData?.ok) setReferralInfo(refData);
         if (vs?.isPremium) {
@@ -1278,21 +1283,25 @@ export default function GalleryPage() {
             {user && streakInfo && !isPrivileged && (
               <button
                 type="button"
-                onClick={() => openProfile('account')}
+                onClick={() => setStreakModalOpen(true)}
                 style={{
+                  position: 'relative',
                   fontSize: 11,
                   fontWeight: 800,
                   padding: '5px 9px',
                   borderRadius: 999,
-                  background: 'rgba(245,158,11,.15)',
-                  border: '1px solid rgba(245,158,11,.35)',
+                  background: streakInfo.checkedInToday ? 'rgba(245,158,11,.15)' : 'rgba(245,158,11,.24)',
+                  border: streakInfo.checkedInToday ? '1px solid rgba(245,158,11,.35)' : '1px solid rgba(251,191,36,.75)',
                   color: '#fbbf24',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                 }}
-                title="Login 7 days in a row = 1 Day Free VIP Premium!"
+                title={streakInfo.checkedInToday ? 'Today checked in! Click to view 7-day progress' : 'Click to check in today & count your streak!'}
               >
-                🔥 {streakInfo.streak || 1}/7
+                🔥 {streakInfo.streak || 0}/7
+                {!streakInfo.checkedInToday && (
+                  <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: '#f97316', marginLeft: 5, boxShadow: '0 0 8px #f97316' }} />
+                )}
               </button>
             )}
             {user ? (
@@ -1936,6 +1945,75 @@ export default function GalleryPage() {
         </div>
       )}
 
+      {/* ── STREAK CLICK-TO-CLAIM 7-DAY CHECK-IN MODAL ── */}
+      {streakModalOpen && user && streakInfo && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', backdropFilter: 'blur(10px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setStreakModalOpen(false)}>
+          <div style={{ background: 'linear-gradient(145deg,#180628,#0d0318)', border: '1px solid rgba(245,158,11,.45)', borderRadius: 22, padding: '26px 22px', maxWidth: 400, width: '100%', textAlign: 'center', boxShadow: '0 24px 60px rgba(0,0,0,.85)' }}
+            onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize: 42, marginBottom: 6 }}>🔥</div>
+            <h3 style={{ fontSize: 19, fontWeight: 900, margin: '0 0 6px', color: '#fbbf24' }}>
+              7-Day Daily Streak Reward
+            </h3>
+            <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.7)', margin: '0 0 16px', lineHeight: 1.5 }}>
+              Click check-in every day to grow your streak! Complete <strong>7 days</strong> to unlock <strong style={{ color: '#f472b6' }}>1 FREE Day VIP Premium</strong>.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 18 }}>
+              {[1, 2, 3, 4, 5, 6, 7].map(day => {
+                const done = (streakInfo.streak || 0) >= day;
+                return (
+                  <div key={day} style={{
+                    padding: '8px 2px',
+                    borderRadius: 10,
+                    background: done ? 'linear-gradient(135deg,#f59e0b,#ec4899)' : 'rgba(255,255,255,.06)',
+                    border: done ? 'none' : '1px solid rgba(255,255,255,.12)',
+                    color: '#fff',
+                    fontSize: 11,
+                    fontWeight: 800,
+                  }}>
+                    <div>{day === 7 ? '👑' : done ? '✓' : '•'}</div>
+                    <div style={{ fontSize: 9.5, marginTop: 2 }}>D{day}</div>
+                  </div>
+                );
+              })}
+            </div>
+            {streakInfo.checkedInToday ? (
+              <div style={{ padding: '11px 14px', borderRadius: 12, background: 'rgba(16,185,129,.14)', border: '1px solid rgba(16,185,129,.35)', color: '#6ee7b7', fontWeight: 800, fontSize: 13, marginBottom: 10 }}>
+                ✅ Day {streakInfo.streak}/7 Checked In Today! Come back tomorrow.
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={streakClaiming}
+                onClick={async () => {
+                  setStreakClaiming(true);
+                  try {
+                    const r = await fetch('/api/hwasi/streak', { method: 'POST' });
+                    const d = await r.json();
+                    if (d?.ok) {
+                      setStreakInfo(d);
+                      if (d.justUnlockedVip) {
+                        setStreakModalOpen(false);
+                        setStreakBanner('🔥 7-Day Streak Complete! You just unlocked 1 FREE Day of VIP Premium!');
+                        setIsPremium(true);
+                      }
+                    }
+                  } finally {
+                    setStreakClaiming(false);
+                  }
+                }}
+                style={{ width: '100%', padding: '13px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', fontWeight: 900, fontSize: 14, cursor: 'pointer', marginBottom: 10 }}
+              >
+                {streakClaiming ? 'Claiming Check-In…' : `🔥 Claim Day ${(streakInfo.streak || 0) + 1} Streak Check-In`}
+              </button>
+            )}
+            <button type="button" onClick={() => setStreakModalOpen(false)} style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,.5)', fontSize: 12.5, cursor: 'pointer' }}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── STREAK 7-DAY FREE VIP POPUP ── */}
       {streakBanner && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.82)', backdropFilter: 'blur(12px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
@@ -2015,11 +2093,18 @@ export default function GalleryPage() {
         </div>
       )}
 
-      {/* ── Home Page Push Notification Ad (Non-VIP & Guests Only) ── */}
+      {/* ── Home Page Push Notification Ad + Desktop Instant Message (Non-VIP & Guests Only) ── */}
       {adsConfig?.adsEnabled && adsConfig?.pushZoneId && !isPrem && !isPrivileged && (
         <ExoClickZone
           zoneSpec={adsConfig.pushZoneId}
           defaultSuffix="29"
+          classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+        />
+      )}
+      {isDesktopAds && adsConfig?.adsEnabled && adsConfig?.webInstantMsgZoneId && !isPrem && !isPrivileged && (
+        <ExoClickZone
+          zoneSpec={adsConfig.webInstantMsgZoneId}
+          defaultSuffix="6"
           classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
         />
       )}
@@ -2923,10 +3008,12 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
   };
 
   const [isPlayingFrame, setIsPlayingFrame] = useState(false);
+  const [previewPct, setPreviewPct] = useState(0);
 
   useEffect(() => {
     if (!isHovered || disablePreview) {
       setIsPlayingFrame(false);
+      setPreviewPct(0);
       if (videoObjRef.current) {
         try {
           videoObjRef.current.pause();
@@ -2960,19 +3047,26 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
     videoObjRef.current = v;
 
     let isCancelled = false;
+    let shown = false;
+    let lastDrawTs = 0;
 
-    const render = () => {
+    const render = (ts) => {
       if (isCancelled || !canvas) return;
-      if (v.readyState >= 2 && v.videoWidth > 0) {
+      if (v.readyState >= 2 && v.videoWidth > 0 && ts - lastDrawTs >= 40) {
+        lastDrawTs = ts;
         if (canvas.width !== v.videoWidth) {
           canvas.width = v.videoWidth;
           canvas.height = v.videoHeight;
         }
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        setIsPlayingFrame(true);
+        if (!shown) {
+          shown = true;
+          setIsPlayingFrame(true);
+        }
+        setPreviewPct(Math.min(100, Math.round((v.currentTime / 5) * 100)));
       }
       if (v.currentTime > 5) {
-        v.currentTime = 0.2; // loop smoothly
+        v.currentTime = 0.2;
       }
       animRef.current = requestAnimationFrame(render);
     };
@@ -3069,6 +3163,34 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
             </button>
           )}
 
+          {/* Colorful top preview loading & completion progress bar (PC Hover + Mobile Tap/Flick) */}
+          {isHovered && !disablePreview && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: '3.5px',
+                background: 'rgba(255,255,255,0.16)',
+                zIndex: 12,
+                overflow: 'hidden',
+                pointerEvents: 'none',
+              }}
+            >
+              <div
+                style={{
+                  height: '100%',
+                  width: isPlayingFrame ? `${Math.max(8, previewPct)}%` : '75%',
+                  background: 'linear-gradient(90deg, #ec4899, #8b5cf6, #facc15, #06b6d4)',
+                  boxShadow: '0 0 10px rgba(236,72,153,0.9)',
+                  transition: isPlayingFrame ? 'width 0.12s linear' : 'width 0.8s ease-out',
+                  animation: isPlayingFrame ? 'none' : 'fzPreviewLoad 1.1s ease-in-out infinite alternate',
+                }}
+              />
+            </div>
+          )}
+
           {/* Preview: native hardware video on touch/mobile, canvas on desktop to block IDM */}
           {isHovered && !disablePreview && isTouchDevice ? (
             <video
@@ -3081,6 +3203,12 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
               webkit-playsinline="true"
               preload="auto"
               onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
+              onTimeUpdate={(e) => {
+                setIsPlayingFrame(true);
+                const t = e.currentTarget.currentTime || 0;
+                if (t > 5) e.currentTarget.currentTime = 0.2;
+                setPreviewPct(Math.min(100, Math.round((t / 5) * 100)));
+              }}
               style={{
                 position: 'absolute',
                 inset: 0,

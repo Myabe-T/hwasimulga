@@ -111,6 +111,44 @@ export default function WatchPage() {
   const [adsConfig, setAdsConfig] = useState(null);
   const [popunderArmed, setPopunderArmed] = useState(false);
   const isMobileAdViewport = useIsMobileViewport();
+  const [theme, setTheme] = useState('dark');
+  const [mobileGridCols, setMobileGridCols] = useState(1);
+  const [hoverPreviewEnabled, setHoverPreviewEnabled] = useState(true);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [streakInfo, setStreakInfo] = useState(null);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [streakClaiming, setStreakClaiming] = useState(false);
+  const [streakBanner, setStreakBanner] = useState('');
+
+  useEffect(() => {
+    try {
+      const th = localStorage.getItem('dh_theme');
+      if (th) {
+        setTheme(th);
+        document.documentElement.setAttribute('data-theme', th);
+      }
+      const g = localStorage.getItem('dh_grid');
+      if (g) setMobileGridCols(Number(g) || 1);
+      const hp = localStorage.getItem('dh_preview');
+      if (hp !== null) setHoverPreviewEnabled(hp === '1');
+    } catch {}
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('dh_theme', next); } catch {}
+  };
+  const toggleMobileGrid = (cols) => {
+    setMobileGridCols(cols);
+    try { localStorage.setItem('dh_grid', String(cols)); } catch {}
+  };
+  const toggleHoverPreview = (val) => {
+    setHoverPreviewEnabled(val);
+    if (!val) setActiveRelatedPreviewId(null);
+    try { localStorage.setItem('dh_preview', val ? '1' : '0'); } catch {}
+  };
 
   const thumbSrc = useCallback((id) => {
     return Number(id) >= 10000 ? `/api/hwasi/thumb-extra/${id}` : `/api/hwasi/thumbnail/${id}`;
@@ -153,6 +191,11 @@ export default function WatchPage() {
         const authRes = await secureFetch('/api/verify').then(r => r.json()).catch(() => ({ auth: false }));
         const authUser = authRes.auth ? authRes : null;
         setUser(authUser);
+        if (authUser && !['admin', 'advisor'].includes(authUser.role)) {
+          fetch('/api/hwasi/streak').then(r => r.json()).then(sd => {
+            if (sd?.ok) setStreakInfo(sd);
+          }).catch(() => {});
+        }
 
         // Fetch titles catalogue, thumbnail IDs, curated sets, settings & ads config
         Promise.all([
@@ -590,66 +633,71 @@ export default function WatchPage() {
 
   return (
     <div className="watch-page-wrapper">
-      {/* ── Slide-out Left Navigation Drawer (Screenshot 5) ── */}
+      {/* ── Slide-out Left Navigation Drawer (Unified with Home Sidebar) ── */}
       {drawerOpen && (
         <div className="drawer-overlay" onClick={() => setDrawerOpen(false)} />
       )}
       <aside className={`drawer-sidebar ${drawerOpen ? 'drawer-open' : ''}`}>
-        <div className="drawer-header">
-          <div className="drawer-user-info">
-            <div className="drawer-avatar">
-              {user?.displayName?.slice(0, 2).toUpperCase() || user?.username?.slice(0, 2).toUpperCase() || 'DH'}
-            </div>
-            <div className="drawer-user-meta">
-              <span className="drawer-user-name">{user?.displayName || user?.username || 'Guest Viewer'}</span>
-              <span className="drawer-user-plan">
-                {user?.role === 'admin'
-                  ? '🛡️ Administrator'
-                  : user?.role === 'advisor'
-                  ? '💼 Advisor'
-                  : viewInfo?.isPremium
-                  ? `👑 ${viewInfo?.plan || 'VIP Premium'}`
-                  : user
-                  ? `Free (${(viewInfo?.viewsToday ?? viewInfo?.count) ?? 0}/${viewInfo?.limit ?? 5})`
-                  : 'Guest'}
-              </span>
-            </div>
-          </div>
+        <div className="drawer-header" style={{ padding: '14px 16px' }}>
+          <Link href="/gallery" className="brand-logo" onClick={() => setDrawerOpen(false)}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <span style={{ background: 'linear-gradient(180deg,#fde047,#facc15,#eab308)', color: '#000', padding: '2px 7px', borderRadius: 6, fontWeight: 900 }}>Fap</span>
+              <span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
+            </span>
+          </Link>
           <button className="drawer-close-btn" onClick={() => setDrawerOpen(false)} aria-label="Close menu">✕</button>
+        </div>
+
+        {/* Appearance row */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+          <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.08em', color: 'rgba(255,255,255,.45)', textTransform: 'uppercase' }}>APPEARANCE</span>
+          <button type="button" onClick={toggleTheme} style={{ background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.15)', borderRadius: 999, padding: '4px 12px', color: '#f1f5f9', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+            {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
+          </button>
+        </div>
+
+        {/* Mobile Video Layout (Controls Suggested Videos Grid!) */}
+        <div style={{ padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: 'rgba(255,255,255,.45)', textTransform: 'uppercase', marginBottom: 8 }}>📱 VIDEO LAYOUT</div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" onClick={() => toggleMobileGrid(1)} style={{ flex: 1, padding: '7px 4px', borderRadius: 9, border: mobileGridCols === 1 ? '1px solid #ec4899' : '1px solid rgba(255,255,255,.12)', background: mobileGridCols === 1 ? 'rgba(236,72,153,.14)' : 'rgba(255,255,255,.04)', color: mobileGridCols === 1 ? '#f472b6' : '#94a3b8', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+              ▬ Single
+            </button>
+            <button type="button" onClick={() => toggleMobileGrid(2)} style={{ flex: 1, padding: '7px 4px', borderRadius: 9, border: mobileGridCols === 2 ? '1px solid #ec4899' : '1px solid rgba(255,255,255,.12)', background: mobileGridCols === 2 ? 'rgba(236,72,153,.14)' : 'rgba(255,255,255,.04)', color: mobileGridCols === 2 ? '#f472b6' : '#94a3b8', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+              ⊞ 2 per row
+            </button>
+          </div>
+        </div>
+
+        {/* Hover Video Preview Toggle (Controls Suggested Video Previews!) */}
+        <div style={{ padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+          <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.06em', color: 'rgba(255,255,255,.45)', textTransform: 'uppercase', marginBottom: 8 }}>🎬 HOVER VIDEO PREVIEW</div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" onClick={() => toggleHoverPreview(true)} style={{ flex: 1, padding: '7px 4px', borderRadius: 9, border: hoverPreviewEnabled ? '1px solid #ec4899' : '1px solid rgba(255,255,255,.12)', background: hoverPreviewEnabled ? 'rgba(236,72,153,.14)' : 'rgba(255,255,255,.04)', color: hoverPreviewEnabled ? '#f472b6' : '#94a3b8', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+              ▶ ON
+            </button>
+            <button type="button" onClick={() => toggleHoverPreview(false)} style={{ flex: 1, padding: '7px 4px', borderRadius: 9, border: !hoverPreviewEnabled ? '1px solid #ec4899' : '1px solid rgba(255,255,255,.12)', background: !hoverPreviewEnabled ? 'rgba(236,72,153,.14)' : 'rgba(255,255,255,.04)', color: !hoverPreviewEnabled ? '#f472b6' : '#94a3b8', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+              ✕ OFF
+            </button>
+          </div>
         </div>
 
         <nav className="drawer-nav">
           <Link href="/gallery" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
-            <span className="drawer-nav-icon">🎬</span>
-            <span>Home &amp; Gallery</span>
+            <span className="drawer-nav-icon">🏠</span>
+            <span>Home</span>
           </Link>
           {user && (
             <>
               <Link href="/gallery?view=bookmarks" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
                 <span className="drawer-nav-icon">🔖</span>
-                <span>My Bookmarks</span>
+                <span>Bookmarks</span>
               </Link>
               <Link href="/gallery?view=history" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
                 <span className="drawer-nav-icon">🕒</span>
-                <span>Watch History</span>
+                <span>History</span>
               </Link>
             </>
-          )}
-          <Link href="/premium" className="drawer-nav-item drawer-nav-highlight" onClick={() => setDrawerOpen(false)}>
-            <span className="drawer-nav-icon">👑</span>
-            <span>{viewInfo?.isPremium ? 'Extend Premium' : 'Buy VIP Premium'}</span>
-          </Link>
-          {user && (
-            <Link href="/gallery?view=profile" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
-              <span className="drawer-nav-icon">👤</span>
-              <span>My Profile / Settings</span>
-            </Link>
-          )}
-          {!user && (
-            <Link href="/support" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
-              <span className="drawer-nav-icon">💬</span>
-              <span>Help &amp; Support</span>
-            </Link>
           )}
           {user?.role === 'admin' && (
             <Link href="/admin" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
@@ -661,6 +709,23 @@ export default function WatchPage() {
             <Link href="/advisor" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
               <span className="drawer-nav-icon">💼</span>
               <span>Advisor Panel</span>
+            </Link>
+          )}
+          <div style={{ height: 1, background: 'rgba(255,255,255,.08)', margin: '4px 8px' }} />
+          <Link href="/premium" className="drawer-nav-item drawer-nav-highlight" onClick={() => setDrawerOpen(false)}>
+            <span className="drawer-nav-icon">👑</span>
+            <span>{viewInfo?.isPremium ? 'Extend Premium' : 'Buy Premium'}</span>
+          </Link>
+          {user && (
+            <Link href="/gallery?view=profile" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
+              <span className="drawer-nav-icon">👤</span>
+              <span>My Profile / Settings</span>
+            </Link>
+          )}
+          {!user && (
+            <Link href="/support" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
+              <span className="drawer-nav-icon">💬</span>
+              <span>Help &amp; Support</span>
             </Link>
           )}
           <Link href="/terms" className="drawer-nav-item" onClick={() => setDrawerOpen(false)}>
@@ -681,22 +746,38 @@ export default function WatchPage() {
           )}
         </nav>
 
-        {user && (
-          <div className="drawer-footer">
+        <div className="drawer-footer" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="drawer-avatar" style={{ borderRadius: '50%', width: 34, height: 34, fontSize: 12 }}>
+            {user?.displayName?.slice(0, 2).toUpperCase() || user?.username?.slice(0, 2).toUpperCase() || 'DH'}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {user?.displayName || user?.username || 'Guest Visitor'}
+            </div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,.5)', textTransform: 'uppercase' }}>
+              {user?.role === 'admin' ? 'ADMIN' : user?.role === 'advisor' ? 'ADVISOR' : viewInfo?.isPremium ? 'VIP' : user ? 'MEMBER' : 'GUEST'}
+            </div>
+          </div>
+          {user ? (
             <button
-              className="drawer-logout-btn"
+              type="button"
               onClick={async () => {
                 await fetch('/api/logout', { method: 'POST' });
                 window.location.href = '/login';
               }}
+              style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
             >
-              ⏏ Sign Out
+              ⏏ Logout
             </button>
-          </div>
-        )}
+          ) : (
+            <Link href={`/login?redirect=/watch/${encodedVideoId}`} style={{ color: '#60a5fa', fontSize: 12, fontWeight: 700, textDecoration: 'none' }}>
+              Login
+            </Link>
+          )}
+        </div>
       </aside>
 
-      {/* ── Top Navbar ── */}
+      {/* ── Top Navbar (Unified with Home Header!) ── */}
       <header className="watch-header">
         <div className="watch-header-inner">
           <div className="watch-brand">
@@ -713,9 +794,6 @@ export default function WatchPage() {
                 <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
                 <span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
               </span>
-            </Link>
-            <Link href="/gallery" className="back-link">
-              ← Gallery
             </Link>
           </div>
 
@@ -750,30 +828,96 @@ export default function WatchPage() {
           </form>
 
           <div className="watch-header-right">
-            {user?.role === 'admin' ? (
-              <span className="vip-badge-pill admin-pill">🛡️ Admin</span>
-            ) : user?.role === 'advisor' ? (
-              <span className="vip-badge-pill advisor-pill">💼 Advisor</span>
-            ) : viewInfo?.isPremium ? (
-              <span className="vip-badge-pill premium-pill">👑 {viewInfo?.plan || 'VIP Premium'}</span>
-            ) : user ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="views-badge" title={viewInfo?.resetLabel ? `Resets in ${viewInfo.resetLabel}` : 'Rolling 24h free quota'}>
-                  {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 5) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 5} free left today
-                </span>
-                <Link href="/premium" className="vip-btn">
-                  🚀 Upgrade
-                </Link>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Toggle theme"
+              className="watch-theme-btn"
+              style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.14)', color: '#e2e8f0', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            >
+              {theme === 'dark' ? '☀️' : '🌙'}
+            </button>
+
+            {user && !['admin', 'advisor'].includes(user.role) && !viewInfo?.isPremium && (
+              <Link
+                href="/premium"
+                className="views-badge"
+                style={{ textDecoration: 'none', background: 'rgba(124,58,237,.18)', borderColor: 'rgba(139,92,246,.38)', color: '#ddd6fe' }}
+                title={viewInfo?.resetLabel ? `Resets in ${viewInfo.resetLabel}` : 'Rolling 24h free quota'}
+              >
+                🎬 {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 5) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 5} free left today
+              </Link>
+            )}
+
+            {user && streakInfo && !['admin', 'advisor'].includes(user.role) && (
+              <button
+                type="button"
+                onClick={() => setStreakModalOpen(true)}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  padding: '5px 9px',
+                  borderRadius: 999,
+                  background: streakInfo.checkedInToday ? 'rgba(245,158,11,.15)' : 'rgba(245,158,11,.24)',
+                  border: streakInfo.checkedInToday ? '1px solid rgba(245,158,11,.35)' : '1px solid rgba(251,191,36,.75)',
+                  color: '#fbbf24',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+                title="Click to check in today (7-day streak = 1 Day Free VIP)"
+              >
+                🔥 {streakInfo.streak || 0}/7
+                {!streakInfo.checkedInToday && (
+                  <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: '#f97316', marginLeft: 4, boxShadow: '0 0 8px #f97316' }} />
+                )}
+              </button>
+            )}
+
+            {user ? (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => setUserMenuOpen(o => !o)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', padding: '4px 10px 4px 4px', borderRadius: 100, background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.14)', color: '#fff' }}
+                >
+                  <span style={{ width: 26, height: 26, borderRadius: '50%', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800 }}>
+                    {user?.displayName?.slice(0, 2).toUpperCase() || user?.username?.slice(0, 2).toUpperCase() || 'U'}
+                  </span>
+                  <span className="watch-user-name" style={{ fontSize: 12, fontWeight: 700, maxWidth: 80, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {user.displayName || user.username}
+                  </span>
+                  <span style={{ fontSize: 9, fontWeight: 800, textTransform: 'uppercase', padding: '2px 7px', borderRadius: 100, background: viewInfo?.isPremium ? 'rgba(124,58,237,.22)' : 'rgba(245,158,11,.15)', color: viewInfo?.isPremium ? '#a78bfa' : '#f59e0b' }}>
+                    {user.role === 'admin' ? 'ADMIN' : user.role === 'advisor' ? 'ADVISOR' : viewInfo?.isPremium ? 'VIP' : 'MEMBER'}
+                  </span>
+                  <span style={{ fontSize: 10, color: 'rgba(255,255,255,.5)' }}>▾</span>
+                </button>
+                {userMenuOpen && (
+                  <div style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, background: '#120720', border: '1px solid rgba(255,255,255,.12)', borderRadius: 14, padding: 8, minWidth: 200, zIndex: 120, boxShadow: '0 16px 40px rgba(0,0,0,.6)' }}>
+                    <Link href="/gallery?view=profile" onClick={() => setUserMenuOpen(false)} style={{ display: 'block', padding: '8px 10px', borderRadius: 8, color: '#e2e8f0', fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>👤 My Profile / Settings</Link>
+                    <Link href="/gallery?view=bookmarks" onClick={() => setUserMenuOpen(false)} style={{ display: 'block', padding: '8px 10px', borderRadius: 8, color: '#e2e8f0', fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>🔖 My Bookmarks</Link>
+                    {!viewInfo?.isPremium && user.role === 'viewer' && (
+                      <Link href="/premium" onClick={() => setUserMenuOpen(false)} style={{ display: 'block', padding: '8px 10px', borderRadius: 8, color: '#fbbf24', fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>👑 Buy Premium</Link>
+                    )}
+                    <div style={{ height: 1, background: 'rgba(255,255,255,.08)', margin: '4px 0' }} />
+                    <button
+                      type="button"
+                      onClick={async () => { await fetch('/api/logout', { method: 'POST' }); window.location.href = '/login'; }}
+                      style={{ width: '100%', textAlign: 'left', padding: '8px 10px', borderRadius: 8, border: 'none', background: 'none', color: '#f87171', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      🚪 Sign Out
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="views-badge" title={viewInfo?.resetLabel ? `Resets in ${viewInfo.resetLabel}` : 'Guest 24h limit'}>
-                  {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 2) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 2} free left
+                  {viewInfo?.remaining ?? Math.max(0, (viewInfo?.limit ?? 2) - ((viewInfo?.viewsToday ?? viewInfo?.count) ?? 0))} of {viewInfo?.limit ?? 2} left
                 </span>
-                <Link href={`/login?redirect=/watch/${encodedVideoId}`} className="vip-btn" style={{ padding: '6px 12px', fontSize: 12 }}>
+                <Link href={`/login?redirect=/watch/${encodedVideoId}`} className="vip-btn" style={{ padding: '5px 10px', fontSize: 11.5 }}>
                   Login
                 </Link>
-                <Link href="/register" className="vip-btn" style={{ background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', padding: '6px 12px', fontSize: 12, border: 'none' }}>
+                <Link href="/register" className="vip-btn" style={{ background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', padding: '5px 10px', fontSize: 11.5, border: 'none' }}>
                   Register 🚀
                 </Link>
               </div>
@@ -1090,7 +1234,7 @@ export default function WatchPage() {
               </h2>
             </div>
 
-            <div className="related-grid">
+            <div className={`related-grid ${mobileGridCols === 1 ? 'mobile-single' : 'mobile-cols2'}`}>
               {relatedVideos.slice(0, relatedLimit).map(relId => (
                 <RelatedVideoCard
                   key={relId}
@@ -1099,6 +1243,7 @@ export default function WatchPage() {
                   thumbSrc={thumbSrc}
                   user={user}
                   isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
+                  disablePreview={!hoverPreviewEnabled}
                   activePreviewId={activeRelatedPreviewId}
                   setActivePreviewId={setActiveRelatedPreviewId}
                   onOpen={handleOpenRelated}
@@ -1349,6 +1494,68 @@ export default function WatchPage() {
                 ✕ Maybe Later (Stay Here)
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Click-Only 7-Day Streak Check-In Modal ── */}
+      {streakModalOpen && user && streakInfo && (
+        <div className="modal-overlay" onClick={() => setStreakModalOpen(false)}>
+          <div className="modal-box" style={{ textAlign: 'center', maxWidth: 400 }} onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize: 40, marginBottom: 6 }}>🔥</div>
+            <h3 style={{ fontSize: 18, fontWeight: 900, margin: '0 0 6px', color: '#fbbf24' }}>7-Day Daily Streak Reward</h3>
+            <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.7)', margin: '0 0 14px', lineHeight: 1.5 }}>
+              Click check-in every day to grow your streak! Complete <strong>7 days</strong> for <strong style={{ color: '#f472b6' }}>1 FREE Day VIP Premium</strong>.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 16 }}>
+              {[1, 2, 3, 4, 5, 6, 7].map(day => {
+                const done = (streakInfo.streak || 0) >= day;
+                return (
+                  <div key={day} style={{ padding: '7px 2px', borderRadius: 9, background: done ? 'linear-gradient(135deg,#f59e0b,#ec4899)' : 'rgba(255,255,255,.06)', border: done ? 'none' : '1px solid rgba(255,255,255,.12)', color: '#fff', fontSize: 11, fontWeight: 800 }}>
+                    <div>{day === 7 ? '👑' : done ? '✓' : '•'}</div>
+                    <div style={{ fontSize: 9.5, marginTop: 2 }}>D{day}</div>
+                  </div>
+                );
+              })}
+            </div>
+            {streakInfo.checkedInToday ? (
+              <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(16,185,129,.14)', border: '1px solid rgba(16,185,129,.35)', color: '#6ee7b7', fontWeight: 800, fontSize: 13, marginBottom: 10 }}>
+                ✅ Day {streakInfo.streak}/7 Checked In Today!
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={streakClaiming}
+                onClick={async () => {
+                  setStreakClaiming(true);
+                  try {
+                    const r = await fetch('/api/hwasi/streak', { method: 'POST' });
+                    const d = await r.json();
+                    if (d?.ok) {
+                      setStreakInfo(d);
+                      if (d.justUnlockedVip) {
+                        setStreakModalOpen(false);
+                        setStreakBanner('🔥 7-Day Streak Complete! You just unlocked 1 FREE Day of VIP Premium!');
+                      }
+                    }
+                  } finally { setStreakClaiming(false); }
+                }}
+                style={{ width: '100%', padding: 12, borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', fontWeight: 900, fontSize: 14, cursor: 'pointer', marginBottom: 10 }}
+              >
+                {streakClaiming ? 'Claiming…' : `🔥 Claim Day ${(streakInfo.streak || 0) + 1} Check-In`}
+              </button>
+            )}
+            <button type="button" onClick={() => setStreakModalOpen(false)} style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,.5)', fontSize: 12.5, cursor: 'pointer' }}>Close</button>
+          </div>
+        </div>
+      )}
+      {streakBanner && (
+        <div className="modal-overlay" onClick={() => setStreakBanner('')}>
+          <div className="modal-box" style={{ textAlign: 'center', maxWidth: 400 }} onClick={e => e.stopPropagation()}>
+            <div style={{ fontSize: 54, marginBottom: 8 }}>🔥</div>
+            <h3 style={{ fontSize: 20, fontWeight: 900, color: '#fbbf24', margin: '0 0 8px' }}>7-Day Streak Reward!</h3>
+            <p style={{ fontSize: 14, color: 'rgba(255,255,255,.85)', marginBottom: 16 }}>{streakBanner}</p>
+            <button type="button" onClick={() => window.location.reload()} style={{ width: '100%', padding: 12, borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,#f59e0b,#ec4899)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>🎬 Start VIP Watching</button>
           </div>
         </div>
       )}
@@ -2488,14 +2695,25 @@ export default function WatchPage() {
             flex-shrink: 0;
             white-space: nowrap;
           }
-          .related-grid {
+          .related-grid.mobile-single {
+            grid-template-columns: 1fr;
+            gap: 12px;
+          }
+          .related-grid.mobile-cols2 {
             grid-template-columns: repeat(2, 1fr);
             gap: 10px;
+          }
+          .watch-theme-btn, .watch-user-name {
+            display: none !important;
           }
           .action-btn {
             padding: 5px 9px;
             font-size: 11px;
           }
+        }
+        @keyframes fzPreviewLoad {
+          0% { transform: translateX(-25%); opacity: .75; }
+          100% { transform: translateX(35%); opacity: 1; }
         }
         @media (max-width: 480px) {
           .back-link {
@@ -2513,9 +2731,10 @@ export default function WatchPage() {
   );
 }
 
-function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen, activePreviewId, setActivePreviewId }) {
-  const isHovered = activePreviewId === relId;
+function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
+  const isHovered = !disablePreview && activePreviewId === relId;
   const [isPlayingFrame, setIsPlayingFrame] = useState(false);
+  const [previewPct, setPreviewPct] = useState(0);
   const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0));
   const hoverTimer = useRef(null);
   const touchStartTimeRef = useRef(0);
@@ -2595,8 +2814,9 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
   }, []);
 
   useEffect(() => {
-    if (!isHovered) {
+    if (!isHovered || disablePreview) {
       setIsPlayingFrame(false);
+      setPreviewPct(0);
       if (videoObjRef.current) {
         try {
           videoObjRef.current.pause();
@@ -2631,19 +2851,26 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
     videoObjRef.current = v;
 
     let isCancelled = false;
+    let shown = false;
+    let lastDrawTs = 0;
 
-    const render = () => {
+    const render = (ts) => {
       if (isCancelled || !canvas) return;
-      if (v.readyState >= 2 && v.videoWidth > 0) {
+      if (v.readyState >= 2 && v.videoWidth > 0 && ts - lastDrawTs >= 40) {
+        lastDrawTs = ts;
         if (canvas.width !== v.videoWidth) {
           canvas.width = v.videoWidth;
           canvas.height = v.videoHeight;
         }
         ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        setIsPlayingFrame(true);
+        if (!shown) {
+          shown = true;
+          setIsPlayingFrame(true);
+        }
+        setPreviewPct(Math.min(100, Math.round((v.currentTime / 5) * 100)));
       }
       if (v.currentTime > 5) {
-        v.currentTime = 0.2; // loop preview smoothly
+        v.currentTime = 0.2;
       }
       animRef.current = requestAnimationFrame(render);
     };
@@ -2697,37 +2924,55 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
           loading="lazy"
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
         />
-        {/* Preview button for quick 1-tap mobile/desktop preview */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (setActivePreviewId) {
-              setActivePreviewId(prev => (prev === relId ? null : relId));
-            }
-          }}
-          style={{
-            position: 'absolute',
-            top: 6,
-            left: 6,
-            zIndex: 6,
-            background: isHovered ? '#7c3aed' : 'rgba(0,0,0,0.75)',
-            color: '#fff',
-            fontSize: 10,
-            fontWeight: 700,
-            padding: '2px 7px',
-            borderRadius: 5,
-            border: isHovered ? '1px solid #a78bfa' : '1px solid rgba(255,255,255,0.25)',
-            cursor: 'pointer',
-            backdropFilter: 'blur(4px)',
-            lineHeight: 1.4,
-          }}
-          title={isHovered ? "Stop preview" : "Tap to preview"}
-        >
-          {isHovered ? '⏸ Preview' : '🎬 Preview'}
-        </button>
+        {/* Colorful top preview loading & completion progress bar */}
+        {isHovered && !disablePreview && (
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3.5px', background: 'rgba(255,255,255,0.16)', zIndex: 12, overflow: 'hidden', pointerEvents: 'none' }}>
+            <div
+              style={{
+                height: '100%',
+                width: isPlayingFrame ? `${Math.max(8, previewPct)}%` : '75%',
+                background: 'linear-gradient(90deg, #ec4899, #8b5cf6, #facc15, #06b6d4)',
+                boxShadow: '0 0 10px rgba(236,72,153,0.9)',
+                transition: isPlayingFrame ? 'width 0.12s linear' : 'width 0.8s ease-out',
+                animation: isPlayingFrame ? 'none' : 'fzPreviewLoad 1.1s ease-in-out infinite alternate',
+              }}
+            />
+          </div>
+        )}
 
-        {isHovered && isTouchDevice ? (
+        {/* Preview button for quick 1-tap mobile/desktop preview */}
+        {!disablePreview && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (setActivePreviewId) {
+                setActivePreviewId(prev => (prev === relId ? null : relId));
+              }
+            }}
+            style={{
+              position: 'absolute',
+              top: 6,
+              left: 6,
+              zIndex: 6,
+              background: isHovered ? '#7c3aed' : 'rgba(0,0,0,0.75)',
+              color: '#fff',
+              fontSize: 10,
+              fontWeight: 700,
+              padding: '2px 7px',
+              borderRadius: 5,
+              border: isHovered ? '1px solid #a78bfa' : '1px solid rgba(255,255,255,0.25)',
+              cursor: 'pointer',
+              backdropFilter: 'blur(4px)',
+              lineHeight: 1.4,
+            }}
+            title={isHovered ? "Stop preview" : "Tap to preview"}
+          >
+            {isHovered ? '⏸ Preview' : '🎬 Preview'}
+          </button>
+        )}
+
+        {isHovered && !disablePreview && isTouchDevice ? (
           <video
             ref={touchVideoRef}
             src={`/api/hwasi/preview/${relId}`}
@@ -2738,6 +2983,12 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, onOpen
             webkit-playsinline="true"
             preload="auto"
             onCanPlay={(e) => { e.currentTarget.muted = true; e.currentTarget.play().catch(() => {}); }}
+            onTimeUpdate={(e) => {
+              setIsPlayingFrame(true);
+              const t = e.currentTarget.currentTime || 0;
+              if (t > 5) e.currentTarget.currentTime = 0.2;
+              setPreviewPct(Math.min(100, Math.round((t / 5) * 100)));
+            }}
             style={{
               position: 'absolute',
               inset: 0,
