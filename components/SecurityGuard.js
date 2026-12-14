@@ -180,7 +180,7 @@ export default function SecurityGuard() {
             marginBottom: '24px',
           }}
         >
-          Developer tools and element inspection are strictly disabled on <strong>DesiHawas</strong> to protect copyrighted media content and user privacy.
+          Developer tools and element inspection are strictly disabled on <strong>FapZora</strong> to protect copyrighted media content and user privacy.
         </p>
 
         <div

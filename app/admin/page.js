@@ -1010,7 +1010,7 @@ export default function AdminPage() {
           </div>
           {!collapsed && (
             <div>
-              <div className={styles.logoTitle}>DesiHawas</div>
+              <div className={styles.logoTitle}>FapZora</div>
               <div className={styles.logoSub}>ADMIN</div>
             </div>
           )}
@@ -1080,7 +1080,7 @@ export default function AdminPage() {
           <div>
             <h1 className={styles.pageTitle}>{NAV.find(n => n.id === tab)?.label || tab}</h1>
             <p className={styles.pageSub}>{
-              tab === 'dashboard' ? 'Overview of your DesiHawas platform' :
+              tab === 'dashboard' ? 'Overview of your FapZora platform' :
                 tab === 'curated' ? 'Manage Trending and Latest video sections' :
                   tab === 'scraper' ? 'Scan websites for new videos, auto-import thumbnails & titles, or add manually' :
                     tab === 'users' ? 'Create and manage viewer accounts' :
@@ -1441,28 +1441,28 @@ export default function AdminPage() {
                 </div>
               ))}
 
-              {/* Auto-VIP 40% Lock Control */}
+              {/* Auto-VIP 60% Lock Control */}
               <div className={styles.card} style={{ marginBottom: 20, border: '1px solid rgba(236,72,153,.3)' }}>
                 <div className={styles.cardHeader}>
                   <span style={{ fontSize: 24 }}>🔐</span>
                   <div style={{ flex: 1 }}>
-                    <h3 className={styles.cardTitle}>Auto-VIP Premium Lock ({settings.autoPremiumPercent ?? 40}% Random Library Lock)</h3>
+                    <h3 className={styles.cardTitle}>Auto-VIP Premium Lock ({settings.autoPremiumPercent ?? 60}% Random Library Lock)</h3>
                     <p className={styles.cardSub}>
-                      Automatically locks ~{settings.autoPremiumPercent ?? 40}% of videos across all CDNs as VIP-only (free users still see the hover/tap preview teaser to boost Paid Plan conversions!).
+                      Automatically locks ~{settings.autoPremiumPercent ?? 60}% of videos across all CDNs as VIP-only (free users still see the hover/tap preview teaser to boost Paid Plan conversions!).
                     </p>
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
                   <div style={{ flex: '1 1 240px' }}>
                     <label className={styles.fieldLabel}>
-                      Auto-VIP Percentage: <strong>{settings.autoPremiumPercent ?? 40}%</strong>
+                      Auto-VIP Percentage: <strong>{settings.autoPremiumPercent ?? 60}%</strong>
                     </label>
                     <input
                       type="range"
                       min="0"
                       max="85"
                       step="5"
-                      value={settings.autoPremiumPercent ?? 40}
+                      value={settings.autoPremiumPercent ?? 60}
                       onChange={e => setSettings(s => ({ ...s, autoPremiumPercent: Number(e.target.value) }))}
                       style={{ width: '100%', accentColor: '#ec4899' }}
                     />
@@ -1470,7 +1470,7 @@ export default function AdminPage() {
                   <button
                     className="btn btn-primary"
                     onClick={async () => {
-                      const pct = settings.autoPremiumPercent ?? 40;
+                      const pct = settings.autoPremiumPercent ?? 60;
                       const res = await secureFetch('/api/hwasi/settings', {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -1483,13 +1483,13 @@ export default function AdminPage() {
                       } else flash('❌ Failed to save Auto-VIP setting', 'err');
                     }}
                   >
-                    💾 Save {settings.autoPremiumPercent ?? 40}% Lock
+                    💾 Save {settings.autoPremiumPercent ?? 60}% Lock
                   </button>
                   <button
                     className="btn btn-ghost"
                     onClick={async () => {
-                      const newSeed = 'dh_' + Date.now().toString(36);
-                      const pct = settings.autoPremiumPercent ?? 40;
+                      const newSeed = 'fz_' + Date.now().toString(36);
+                      const pct = settings.autoPremiumPercent ?? 60;
                       const res = await secureFetch('/api/hwasi/settings', {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -1502,7 +1502,7 @@ export default function AdminPage() {
                       } else flash('❌ Failed to reshuffle', 'err');
                     }}
                   >
-                    🔀 Reshuffle 40% Selection
+                    🔀 Reshuffle {settings.autoPremiumPercent ?? 60}% Selection
                   </button>
                 </div>
               </div>

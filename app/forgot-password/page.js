@@ -7,7 +7,7 @@ import { sendPasswordResetEmail, createUserWithEmailAndPassword } from 'firebase
 async function safeSendPasswordResetEmail(authInstance, email) {
   try {
     const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?reset=1` : 'https://desihawas.pages.dev/login?reset=1',
+      url: typeof window !== 'undefined' ? `${window.location.origin}/login?reset=1` : 'https://fapzora.com/login?reset=1',
       handleCodeInApp: false,
     };
     await sendPasswordResetEmail(authInstance, email, actionCodeSettings);
@@ -82,7 +82,7 @@ export default function ForgotPasswordPage() {
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
               </svg>
             </div>
-            <span className={styles.logoText}>DesiHawas</span>
+            <span className={styles.logoText}>FapZora</span>
           </div>
 
           {done ? (

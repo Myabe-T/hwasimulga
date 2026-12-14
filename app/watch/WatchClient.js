@@ -109,7 +109,7 @@ export default function WatchClient({ shareToken }) {
                 {viewInfo?.resetLabel ? ` Resets in ${viewInfo.resetLabel}.` : viewInfo?.hoursLeft ? ` Resets in ${viewInfo.hoursLeft}h.` : ''}
               </p>
               <p style={{ color: 'rgba(255,255,255,.45)', fontSize: 13, marginBottom: 28 }}>
-                Upgrade to VIP Premium for unlimited access, 40%+ locked clips &amp; offline downloads!
+                Upgrade to VIP Premium for unlimited access, 60%+ locked clips &amp; offline downloads!
               </p>
             </>
           )}

@@ -8,7 +8,7 @@ import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVe
 async function safeSendEmailVerification(user) {
   try {
     const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://desihawas.pages.dev/login?verified=1',
+      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://fapzora.com/login?verified=1',
       handleCodeInApp: false,
     };
     await sendEmailVerification(user, actionCodeSettings);
@@ -253,14 +253,14 @@ export default function RegisterPage() {
                 <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
               </svg>
             </div>
-            <span className={styles.logoText}>DesiHawas</span>
+            <span className={styles.logoText}>FapZora</span>
           </div>
 
           {/* ── STEP 1: Registration Form ── */}
           {step === 1 && (
             <>
               <h1 className={styles.heading}>Create Account</h1>
-              <p className={styles.sub}>Join DesiHawas for free instant access</p>
+              <p className={styles.sub}>Join FapZora for free instant access</p>
 
               <form onSubmit={handleRegister} className={styles.form}>
                 <div className={styles.field}>

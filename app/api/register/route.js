@@ -123,7 +123,7 @@ export async function POST(req) {
       pending: false,
       emailVerified: true,
       username: newUser.username,
-      message: 'Registration successful! Welcome to DesiHawas.'
+      message: 'Registration successful! Welcome to FapZora.'
     }));
   } catch (e) {
     return NextResponse.json(await encryptPayload({ error: e.message }), { status: 500 });

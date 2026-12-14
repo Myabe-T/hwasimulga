@@ -84,7 +84,7 @@ export async function GET(req) {
         id: `def_${idx}_${t}`,
         tag: t,
         userId: 'system',
-        username: 'DesiHawas',
+        username: 'FapZora',
         isDefault: true,
         addedAt: new Date().toISOString()
       }));
@@ -156,7 +156,7 @@ export async function POST(req) {
         id: `def_${idx}_${t}`,
         tag: t,
         userId: 'system',
-        username: 'DesiHawas',
+        username: 'FapZora',
         isDefault: true,
         addedAt: new Date().toISOString()
       }));

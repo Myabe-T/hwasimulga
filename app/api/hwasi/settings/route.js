@@ -19,14 +19,14 @@ export async function GET() {
   const deletedIds = Array.from(rawDeleted || []).map(Number).filter(n => !isNaN(n));
   const autoPremiumPercent = settings?.autoPremiumPercent !== undefined && !isNaN(Number(settings.autoPremiumPercent))
     ? Number(settings.autoPremiumPercent)
-    : 40;
+    : 60;
   const payload = await encryptPayload({
     ...settings,
     start: Number(settings?.start) || 1,
     end: Number(settings?.end) || 1177,
     extraRanges: Array.isArray(settings?.extraRanges) ? settings.extraRanges : [],
     autoPremiumPercent,
-    autoPremiumSeed: settings?.autoPremiumSeed || 'desihawas-vip-40',
+    autoPremiumSeed: settings?.autoPremiumSeed || 'fapzora-vip-60',
     guestWatchLimit: Number(settings?.guestWatchLimit) || 2,
     deletedIds
   });
@@ -60,7 +60,7 @@ export async function PUT(req) {
   const rawAutoPct = body.autoPremiumPercent !== undefined ? body.autoPremiumPercent : cur?.autoPremiumPercent;
   const autoPremiumPercent = rawAutoPct !== undefined && !isNaN(Number(rawAutoPct))
     ? Math.max(0, Math.min(90, Number(rawAutoPct)))
-    : 40;
+    : 60;
 
   const updated = {
     ...cur,
@@ -71,7 +71,7 @@ export async function PUT(req) {
       ? (body.extraRanges !== undefined ? body.extraRanges : cur.extraRanges)
       : [],
     autoPremiumPercent,
-    autoPremiumSeed: body.autoPremiumSeed || cur?.autoPremiumSeed || 'desihawas-vip-40',
+    autoPremiumSeed: body.autoPremiumSeed || cur?.autoPremiumSeed || 'fapzora-vip-60',
   };
   delete updated.cipher;
   delete updated.iv;

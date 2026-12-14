@@ -159,7 +159,7 @@ export default function AdBlockGuard() {
         </h2>
 
         <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)', lineHeight: 1.65, margin: '0 0 16px' }}>
-          Please <strong style={{ color: '#fbbf24' }}>pause / disable your AdBlocker</strong> on <strong>DesiHawas</strong> and refresh the page to continue watching.
+          Please <strong style={{ color: '#fbbf24' }}>pause / disable your AdBlocker</strong> on <strong>FapZora</strong> and refresh the page to continue watching.
         </p>
 
         <div

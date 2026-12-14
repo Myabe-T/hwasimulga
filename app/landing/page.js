@@ -65,8 +65,10 @@ export default function LandingPage() {
       {/* ── NAV ── */}
       <nav className={styles.nav}>
         <a href="/" className={styles.navLogoWrap}>
-          <img src="/logo.png" alt="DesiHawas" className={styles.navLogoImg} />
-          <span className={styles.navLogoText}>DesiHawas</span>
+          <span className={styles.navLogoText} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <span style={{ background: '#facc15', color: '#000', padding: '2px 7px', borderRadius: 6, fontWeight: 900 }}>Fap</span>
+            <span>Zora</span>
+          </span>
         </a>
 
         <div className={styles.navCenter}>
@@ -109,7 +111,7 @@ export default function LandingPage() {
         <div className={styles.heroGlowRight} />
 
         <div className={styles.heroBadge}>
-          <img src="/logo.png" alt="" style={{width:16,height:16,borderRadius:3}} />
+          <span style={{ background: '#facc15', color: '#000', padding: '1px 5px', borderRadius: 4, fontWeight: 900, fontSize: 11, marginRight: 4 }}>FapZora</span>
           Premium Video Platform
         </div>
 
@@ -242,8 +244,7 @@ export default function LandingPage() {
       {/* ── FOOTER ── */}
       <footer className={styles.footer}>
         <div className={styles.footerLogo}>
-          <img src="/logo.png" alt="" style={{width:24,height:24,borderRadius:4,verticalAlign:'middle',marginRight:8}} />
-          DesiHawas
+          <span style={{ background: '#facc15', color: '#000', padding: '2px 7px', borderRadius: 5, fontWeight: 900, marginRight: 2 }}>Fap</span>Zora
         </div>
         <p>Premium private video platform · {secs > 0 ? `Sale ends in ${humanLeft}` : 'Sale active'}</p>
         <div className={styles.footerLinks}>

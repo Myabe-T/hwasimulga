@@ -4,15 +4,18 @@ import IdmGuardian from '@/components/IdmGuardian';
 import AdBlockGuard from '@/components/AdBlockGuard';
 
 export const metadata = {
-  title: 'DesiHawas — Adult Site | Free Desi MMS & Viral Videos',
-  description: 'DesiHawas — Premium Adult Entertainment & Viral MMS Videos. Free HD streaming, fast playback, no ads.',
+  metadataBase: new URL('https://fapzora.com'),
+  title: 'FapZora — Adult Site | Free HD & Viral Videos',
+  description: 'FapZora — Premium Adult Entertainment & Viral Videos. Free HD streaming, fast playback, exclusive VIP library.',
   robots: 'index, follow',
-  keywords: 'desihawas, desi mms, viral videos, adult entertainment, desi porn, free hd videos',
+  keywords: 'fapzora, fapzora.com, viral videos, adult entertainment, hd videos, exclusive vip videos',
   openGraph: {
-    title: 'DesiHawas — Adult Site | Free Desi MMS & Viral Videos',
-    description: 'Watch free trending desi viral MMS, popular spicy videos and exclusive HD clips online.',
+    title: 'FapZora — Adult Site | Free HD & Viral Videos',
+    description: 'Watch free trending viral clips, popular spicy videos and exclusive HD streams on FapZora.',
     type: 'website',
-    siteName: 'DesiHawas',
+    siteName: 'FapZora',
+    url: 'https://fapzora.com',
+    images: [{ url: '/fapzora-logo.jpg', width: 1024, height: 576, alt: 'FapZora' }],
   },
 };
 

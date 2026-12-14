@@ -166,7 +166,7 @@ function AuthActionHandler() {
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
               </svg>
             </div>
-            <span className={styles.logoText}>DesiHawas</span>
+            <span className={styles.logoText}>FapZora</span>
           </div>
 
           {/* ── 1. LOADING STATE ── */}
@@ -201,7 +201,7 @@ function AuthActionHandler() {
               <div style={{ fontSize: 52, marginBottom: 14 }}>✅</div>
               <h2 style={{ fontSize: 22, fontWeight: 800, color: '#fff', marginBottom: 10 }}>Action Completed!</h2>
               <p style={{ fontSize: 14, color: 'rgba(255,255,255,.7)', lineHeight: 1.6, marginBottom: 20 }}>
-                If you just verified your email or reset your password, your request has been processed successfully. You can now sign in to your DesiHawas account.
+                If you just verified your email or reset your password, your request has been processed successfully. You can now sign in to your FapZora account.
               </p>
               <a href="/login" style={{ display: 'inline-block', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', color: '#fff', padding: '12px 28px', borderRadius: 12, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>
                 Go to Sign In →
@@ -310,7 +310,7 @@ function AuthActionHandler() {
           <div style={{ marginTop: 28, textAlign: 'center', position: 'relative' }}>
             <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'linear-gradient(90deg,transparent,rgba(236,72,153,.3),transparent)' }} />
             <span style={{ background: '#0e0713', padding: '0 10px', position: 'relative', fontSize: 11, color: 'rgba(236,72,153,.6)', letterSpacing: '.1em', textTransform: 'uppercase', fontWeight: 800 }}>
-              DesiHawas Auth
+              FapZora Auth
             </span>
           </div>
         </div>

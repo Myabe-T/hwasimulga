@@ -110,7 +110,7 @@ export async function POST(req) {
     }
   }
 
-  // 3. Premium / 40% Auto-VIP Video Lock: guests & free members are blocked before consuming free quota
+  // 3. Premium / 60% Auto-VIP Video Lock: guests & free members are blocked before consuming free quota
   if (isPremiumVideo) {
     const res = NextResponse.json(await encryptPayload({
       allowed: false,

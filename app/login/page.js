@@ -8,7 +8,7 @@ import { signInWithEmailAndPassword, sendEmailVerification } from 'firebase/auth
 async function safeSendEmailVerification(user) {
   try {
     const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://desihawas.pages.dev/login?verified=1',
+      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://fapzora.com/login?verified=1',
       handleCodeInApp: false,
     };
     await sendEmailVerification(user, actionCodeSettings);
@@ -169,7 +169,7 @@ export default function LoginPage() {
                 </defs>
               </svg>
             </div>
-            <span className={styles.logoText}>DesiHawas</span>
+            <span className={styles.logoText}>FapZora</span>
           </div>
 
           <h1 className={styles.heading}>Welcome Back</h1>

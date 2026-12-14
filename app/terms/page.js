@@ -1,6 +1,6 @@
 export const metadata = {
-  title: 'Terms of Service — DesiHawas',
-  description: 'Terms of Service and Adult Content Policy for DesiHawas platform.',
+  title: 'Terms of Service — FapZora',
+  description: 'Terms of Service and Adult Content Policy for FapZora platform.',
 };
 
 export default function TermsPage() {
@@ -21,7 +21,7 @@ export default function TermsPage() {
             WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
             Terms of Service
           </h1>
-          <p style={{ color: '#64748b', fontSize: 14 }}>Last updated: July 2025 · DesiHawas Platform</p>
+          <p style={{ color: '#64748b', fontSize: 14 }}>Last updated: July 2025 · FapZora Platform</p>
         </div>
 
         {/* Warning */}
@@ -36,7 +36,7 @@ export default function TermsPage() {
         {[
           {
             title: '1. Acceptance of Terms',
-            content: `By accessing and using DesiHawas ("the Platform"), you accept and agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the Platform. These terms apply to all visitors, users, and others who access or use the service.`,
+            content: `By accessing and using FapZora ("the Platform"), you accept and agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use the Platform. These terms apply to all visitors, users, and others who access or use the service.`,
           },
           {
             title: '2. Age Verification',
@@ -44,15 +44,15 @@ export default function TermsPage() {
           },
           {
             title: '3. Disclaimer of Responsibility',
-            content: `DesiHawas acts as a platform for content aggregation and user-generated material. We are NOT responsible for the accuracy, legality, or appropriateness of any content uploaded, shared, or linked through the Platform. All videos, images, and materials on this Platform are provided for entertainment purposes only. We make no warranties regarding the content's origin, ownership, or copyright status.`,
+            content: `FapZora acts as a platform for content aggregation and user-generated material. We are NOT responsible for the accuracy, legality, or appropriateness of any content uploaded, shared, or linked through the Platform. All videos, images, and materials on this Platform are provided for entertainment purposes only. We make no warranties regarding the content's origin, ownership, or copyright status.`,
           },
           {
             title: '4. Content Policy',
-            content: `All content displayed on DesiHawas is intended for adults only. We do not host or store video files on our servers; all content is streamed from third-party cloud storage services. We do not knowingly allow illegal content. If you believe any content violates laws or rights, please use the Report button. We reserve the right to remove any content at our discretion.`,
+            content: `All content displayed on FapZora is intended for adults only. We do not host or store video files on our servers; all content is streamed from third-party cloud storage services. We do not knowingly allow illegal content. If you believe any content violates laws or rights, please use the Report button. We reserve the right to remove any content at our discretion.`,
           },
           {
             title: '5. No Child Exploitation Policy',
-            content: `DesiHawas has a ZERO TOLERANCE policy towards child sexual abuse material (CSAM) or any content that exploits, abuses, or endangers minors. Any such content, if discovered, will be immediately removed and reported to appropriate law enforcement authorities. Users who upload, share, or promote such content will be permanently banned.`,
+            content: `FapZora has a ZERO TOLERANCE policy towards child sexual abuse material (CSAM) or any content that exploits, abuses, or endangers minors. Any such content, if discovered, will be immediately removed and reported to appropriate law enforcement authorities. Users who upload, share, or promote such content will be permanently banned.`,
           },
           {
             title: '6. User Accounts',
@@ -68,11 +68,11 @@ export default function TermsPage() {
           },
           {
             title: '9. Intellectual Property',
-            content: `The DesiHawas name, logo, and platform design are our intellectual property. You may not reproduce, distribute, or create derivative works without our express written permission. Content on the platform belongs to its respective owners; DesiHawas claims no ownership of user-uploaded content.`,
+            content: `The FapZora name, logo, and platform design are our intellectual property. You may not reproduce, distribute, or create derivative works without our express written permission. Content on the platform belongs to its respective owners; FapZora claims no ownership of user-uploaded content.`,
           },
           {
             title: '10. Limitation of Liability',
-            content: `DesiHawas and its operators are NOT liable for any damages arising from the use of this Platform, including but not limited to data loss, device damage, emotional distress, or financial loss. We are not responsible for third-party links, content, or services. Use this Platform at your own risk.`,
+            content: `FapZora and its operators are NOT liable for any damages arising from the use of this Platform, including but not limited to data loss, device damage, emotional distress, or financial loss. We are not responsible for third-party links, content, or services. Use this Platform at your own risk.`,
           },
           {
             title: '11. Privacy & Cookies',
@@ -106,7 +106,7 @@ export default function TermsPage() {
         {/* Footer */}
         <div style={{ textAlign: 'center', marginTop: 48, padding: '24px', background: 'rgba(124,58,237,.08)', borderRadius: 16, border: '1px solid rgba(124,58,237,.2)' }}>
           <p style={{ fontSize: 14, color: '#64748b', margin: 0 }}>
-            By using DesiHawas, you acknowledge that you have read, understood, and agreed to these Terms of Service.
+            By using FapZora, you acknowledge that you have read, understood, and agreed to these Terms of Service.
           </p>
           <a href="/gallery" style={{ display: 'inline-block', marginTop: 16, padding: '12px 32px', background: 'linear-gradient(135deg,#7c3aed,#4f46e5)', color: '#fff', borderRadius: 12, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>
             ← Back to Gallery

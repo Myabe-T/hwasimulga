@@ -256,25 +256,27 @@ export default function CustomVideoPlayer({
     }
   };
 
-  // YouTube-style Double-Tap (Left: -10s, Right: +10s, Center: Fullscreen)
+  // Desktop & Mobile Gesture Layer:
+  // - Center (28%..72%) single click/tap -> toggle Play/Pause + show controls (after 250ms debounce)
+  // - Left/Right edges (<28% or >72%) single tap -> toggle controls visibility
+  // - Double click/tap -> Left: -10s, Right: +10s, Center: Fullscreen
   const handleGestureAreaClick = (e) => {
     const rect = playerRef.current?.getBoundingClientRect();
     if (!rect) return;
 
     const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
     const width = rect.width;
 
-    const isLeft = clickX < width * 0.4;
-    const isRight = clickX > width * 0.6;
+    const isLeft = clickX < width * 0.28;
+    const isRight = clickX > width * 0.72;
     const isCenter = !isLeft && !isRight;
 
     const now = Date.now();
     const timeDiff = now - lastTapRef.current.time;
     const distDiff = Math.hypot(e.clientX - lastTapRef.current.x, e.clientY - lastTapRef.current.y);
 
-    // Double tap detected (within 350ms and 80px radius)
-    if (timeDiff < 350 && distDiff < 80) {
+    // Double tap / double click detected (within 300ms and 80px radius)
+    if (timeDiff < 300 && distDiff < 80) {
       if (singleTapTimerRef.current) {
         clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
@@ -309,19 +311,23 @@ export default function CustomVideoPlayer({
       }
     }
 
-    // First tap: wait for potential double-tap, else trigger single tap
+    // First tap/click: wait briefly for potential double-tap/click, else run single click action
     lastTapRef.current = { time: now, x: e.clientX, y: e.clientY, side: isLeft ? 'left' : isRight ? 'right' : 'center' };
 
     if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
     singleTapTimerRef.current = setTimeout(() => {
-      // Single tap on mobile/touch screen: toggle controls visibility (YouTube/Netflix style) without abruptly pausing the video
-      setShowControls((prev) => {
-        const next = !prev;
-        if (next) triggerShowControls();
-        return next;
-      });
+      if (isCenter) {
+        togglePlay();
+        triggerShowControls();
+      } else {
+        setShowControls((prev) => {
+          const next = !prev;
+          if (next) triggerShowControls();
+          return next;
+        });
+      }
       singleTapTimerRef.current = null;
-    }, 280);
+    }, 250);
   };
 
   // Timeline seeking calculation
@@ -456,7 +462,7 @@ export default function CustomVideoPlayer({
           border: '1px solid rgba(255,255,255,0.1)',
         }}
       >
-        <span style={{ color: '#ff2d78' }}>🔥</span> Desi<span style={{ color: '#ec4899' }}>Hawas</span>
+        <span style={{ background: '#facc15', color: '#000', padding: '1px 5px', borderRadius: 4, fontWeight: 900 }}>Fap</span><span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
       </div>
 
       {/* ── Native video element (hidden native controls, never exposes CDN) ── */}

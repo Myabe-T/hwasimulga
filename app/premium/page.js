@@ -36,7 +36,7 @@ function formatUsedAt(val) {
 }
 
 const PLAN_META = {
-  trial: { icon:'🔥', color:'#ec4899', glow:'rgba(236,72,153,0.5)', features:['Unlimited videos for 7 days','HD streaming up to 1080p','Zero Ads + All 40% VIP clips','Download videos offline'] },
+  trial: { icon:'🔥', color:'#ec4899', glow:'rgba(236,72,153,0.5)', features:['Unlimited videos for 7 days','HD streaming up to 1080p','Zero Ads + All 60% VIP clips','Download videos offline'] },
   basic: { icon:'⚡', color:'#7c3aed', glow:'rgba(124,58,237,0.5)', features:['Unlimited videos all day','HD streaming up to 1080p','Download videos to device','Full watch history'] },
   plus:  { icon:'🚀', color:'#0ea5e9', glow:'rgba(14,165,233,0.5)',  features:['Everything in Basic','Access to newest uploads first','Priority playback speed','Extended HD 1440p quality'], popular:true },
   pro:   { icon:'👑', color:'#f59e0b', glow:'rgba(245,158,11,0.5)',  features:['Everything in Plus','2 years unlimited access','VIP support line','Exclusive members-only content'] },
@@ -194,9 +194,9 @@ export default function PremiumPage() {
         amount:      order.amount,
         currency:    order.currency || 'INR',
         order_id:    order.orderId,
-        name:        'DesiHawas Premium',
+        name:        'FapZora Premium',
         description: `${selected.label} Plan — ${order.days} days access`,
-        image:       '/logo.png',
+        image:       '/fapzora-logo.jpg',
         prefill: {
           name:  order.displayName || order.username || '',
           email: order.email || '',
@@ -393,7 +393,7 @@ export default function PremiumPage() {
           ← Gallery
         </a>
         <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:800,fontSize:16}}>
-          <span style={{fontSize:20}}>🌶</span> DesiHawas <span style={{fontSize:11,padding:'2px 8px',borderRadius:6,background:'rgba(236,72,153,.15)',color:'#ec4899',fontWeight:700}}>PREMIUM</span>
+          <span style={{display:'inline-flex',alignItems:'center',gap:2}}><span style={{background:'#facc15',color:'#000',padding:'1px 6px',borderRadius:5,fontWeight:900}}>Fap</span><span>Zora</span></span> <span style={{fontSize:11,padding:'2px 8px',borderRadius:6,background:'rgba(236,72,153,.15)',color:'#ec4899',fontWeight:700}}>PREMIUM</span>
         </div>
         <div style={{fontSize:13,color:'rgba(255,255,255,.4)',display:'flex',alignItems:'center',gap:6}}>
           <span style={{width:8,height:8,borderRadius:'50%',background:'#4ade80',display:'inline-block',animation:'pulse-glow 2s ease infinite'}} />

@@ -767,7 +767,7 @@ export default function GalleryPage() {
       if (sd.src) {
         const a = document.createElement('a');
         a.href = sd.src + '?dl=1';
-        a.download = `DesiHawas-${id}.mp4`;
+        a.download = `FapZora-${id}.mp4`;
         a.style.display = 'none';
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
       } else if (sd.error) {
@@ -1005,8 +1005,10 @@ export default function GalleryPage() {
       <aside className={`${styles.sidebar} ${sidebarOpen ? styles.sidebarOpen : ''}`}>
         {/* Brand */}
         <div className={styles.sidebarBrand}>
-          <img src="/logo.png" alt="" className={styles.sidebarLogo} />
-          <span className={styles.sidebarBrandName}>DesiHawas</span>
+          <span className={styles.sidebarBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
+            <span>Zora</span>
+          </span>
           <button className={styles.sidebarClose} onClick={() => setSidebarOpen(false)}>✕</button>
         </div>
 
@@ -1206,8 +1208,10 @@ export default function GalleryPage() {
 
           {/* Brand — always visible */}
           <a href="/gallery" className={styles.headerBrand}>
-            <img src="/logo.png" alt="" className={styles.headerBrandLogo} />
-            <span className={styles.headerBrandName}>DesiHawas</span>
+            <span className={styles.headerBrandName} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
+              <span>Zora</span>
+            </span>
           </a>
 
           {/* Search (desktop) */}
@@ -1566,7 +1570,7 @@ export default function GalleryPage() {
                     {videoTitles[String(modal.id)] || (isAdminOrAdvisor ? `Video #${modal.id}` : 'Exclusive Video')}
                   </div>
                   <div style={{ fontSize: 12, color: 'rgba(255,255,255,.4)' }}>
-                    DesiHawas {isAdminOrAdvisor ? `· #${modal.id}` : '· Exclusive HD Video'}
+                    FapZora {isAdminOrAdvisor ? `· #${modal.id}` : '· Exclusive HD Video'}
                   </div>
                 </div>
               </div>
@@ -1694,7 +1698,7 @@ export default function GalleryPage() {
             </p>
             <div style={{ background:'rgba(255,255,255,.05)', border:'1px solid rgba(255,255,255,.1)', borderRadius:14, padding:'12px 14px', marginBottom:18, fontSize:13, color:'rgba(255,255,255,.8)', textAlign:'left', lineHeight:1.6 }}>
               <div>✅ <strong>Free Account:</strong> Watch <strong>{viewStatus?.userLimit ?? 5} videos every 24h</strong> + Bookmarks + History</div>
-              <div>👑 <strong>VIP Premium (from ₹100):</strong> <strong>Unlimited videos</strong>, 40%+ VIP collection, Downloads &amp; Zero Ads</div>
+              <div>👑 <strong>VIP Premium (from ₹59):</strong> <strong>Unlimited videos</strong>, 60%+ VIP collection, Downloads &amp; Zero Ads</div>
             </div>
             <a href="/register" style={{ display:'block', width:'100%', padding:'14px 0', borderRadius:12, border:'none', background:'linear-gradient(135deg,#7c3aed,#ec4899)', color:'#fff', fontWeight:800, fontSize:15, marginBottom:10, textDecoration:'none' }}>
               🚀 Create Free Account (Unlock {viewStatus?.userLimit ?? 5} Daily)
@@ -1723,7 +1727,7 @@ export default function GalleryPage() {
             <div style={{ fontSize:60, marginBottom:10, lineHeight:1 }}>💎</div>
             <h2 style={{ fontSize:22, fontWeight:900, margin:'0 0 10px', background:'linear-gradient(135deg,#ec4899,#a855f7)', WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent' }}>Exclusive VIP Video</h2>
             <p style={{ color:'rgba(255,255,255,.7)', marginBottom:16, lineHeight:1.65, fontSize:14 }}>
-              This video belongs to our <strong style={{color:'#f59e0b'}}>VIP Collection</strong> (unlocks all 40%+ locked clips + Insta Viral + HD downloads + unlimited daily watches).
+              This video belongs to our <strong style={{color:'#f59e0b'}}>VIP Collection</strong> (unlocks all 60%+ locked clips + Insta Viral + HD downloads + unlimited daily watches).
             </p>
             <div style={{ background:'rgba(245,158,11,.1)', border:'1px solid rgba(245,158,11,.28)', borderRadius:12, padding:'9px 12px', marginBottom:18, fontSize:12, color:'#fbbf24', fontWeight:700 }}>
               ⚡ Instant Activation · Starts at just ₹100 (₹5/day) · Sale ends {globalTimer}
@@ -2269,7 +2273,7 @@ function ProfileView({ user, viewStatus, plans, myHistory, bookmarkIds, streakIn
               </span>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text3)', margin: '0 0 12px', lineHeight: 1.55 }}>
-              Open DesiHawas 7 consecutive days to automatically unlock <strong>24 hours of Free VIP Premium</strong>!
+              Open FapZora 7 consecutive days to automatically unlock <strong>24 hours of Free VIP Premium</strong>!
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
               {[1, 2, 3, 4, 5, 6, 7].map((day) => {
@@ -3118,7 +3122,7 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
         <div className={styles.vinfoMeta}>
           <p className={styles.vtitle}>{displayTitle}</p>
           <p className={styles.vsub}>
-            DesiHawas {isPremiumVideo ? <span style={{ color: '#f472b6', fontWeight: 800, marginLeft: 4 }}>· 💎 VIP Premium Only</span> : (isAdmin ? <span style={{ color: 'rgba(255,255,255,.4)', marginLeft: 4 }}>· #{id}</span> : <span style={{ color: 'rgba(255,255,255,.4)', marginLeft: 4 }}>· Exclusive HD</span>)}
+            FapZora {isPremiumVideo ? <span style={{ color: '#f472b6', fontWeight: 800, marginLeft: 4 }}>· 💎 VIP Premium Only</span> : (isAdmin ? <span style={{ color: 'rgba(255,255,255,.4)', marginLeft: 4 }}>· #{id}</span> : <span style={{ color: 'rgba(255,255,255,.4)', marginLeft: 4 }}>· Exclusive HD</span>)}
           </p>
         </div>
       </div>

@@ -137,7 +137,7 @@ export default function SupportPage() {
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
           <div style={{ fontSize: 44, marginBottom: 8 }}>🎧</div>
           <h1 style={{ fontSize: 'clamp(24px, 5vw, 32px)', fontWeight: 900, margin: '0 0 8px', color: '#fff' }}>
-            DesiHawas Help &amp; Support Desk
+            FapZora Help &amp; Support Desk
           </h1>
           <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.6)', maxWidth: 520, margin: '0 auto', lineHeight: 1.6 }}>
             Encountered an issue, need help with VIP Premium, or want to report a broken stream? We are here to help.

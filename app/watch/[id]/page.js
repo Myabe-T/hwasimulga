@@ -96,7 +96,7 @@ export default function WatchPage() {
   // Video Aspect Ratio / Portrait Mode (removes black bars for vertical videos)
   const [isPortrait, setIsPortrait] = useState(false);
   const [activeRelatedPreviewId, setActiveRelatedPreviewId] = useState(null);
-  const [watchSettings, setWatchSettings] = useState({ autoPremiumPercent: 40, autoPremiumSeed: 'desihawas-vip-40', deletedIds: [] });
+  const [watchSettings, setWatchSettings] = useState({ autoPremiumPercent: 60, autoPremiumSeed: 'fapzora-vip-60', deletedIds: [] });
   const [watchCurated, setWatchCurated] = useState({ instaviral: [], premium: [], freeOverrides: [] });
   const [vipModalId, setVipModalId] = useState(null);
 
@@ -154,7 +154,7 @@ export default function WatchPage() {
           if (curTitle) {
             setTitle(curTitle);
           } else {
-            setTitle(authUser?.role === 'admin' || authUser?.role === 'advisor' ? `Exclusive Video #${rawVideoId}` : 'Exclusive DesiHawas Video');
+            setTitle(authUser?.role === 'admin' || authUser?.role === 'advisor' ? `Exclusive Video #${rawVideoId}` : 'Exclusive FapZora Video');
           }
           const tIds = new Set((th.ids || []).map(Number));
           setThumbIds(tIds);
@@ -162,7 +162,7 @@ export default function WatchPage() {
           const vIds = Object.keys(titles).map(Number).filter(id => !delSet.has(id)).sort((a, b) => b - a);
           setAllVideoIds(vIds.length > 0 ? vIds : Array.from({ length: 1177 }, (_, i) => 1177 - i).filter(id => !delSet.has(id)));
 
-          setWatchSettings(st && !st.error ? st : { autoPremiumPercent: 40, autoPremiumSeed: 'desihawas-vip-40', deletedIds: [] });
+          setWatchSettings(st && !st.error ? st : { autoPremiumPercent: 60, autoPremiumSeed: 'fapzora-vip-60', deletedIds: [] });
           setWatchCurated(cd && !cd.error ? cd : { instaviral: [], premium: [], freeOverrides: [] });
 
           // Load / Initialize Tags with video title
@@ -490,7 +490,7 @@ export default function WatchPage() {
         </p>
         <div style={{ maxWidth: 420, width: '100%', background: 'rgba(255,255,255,.05)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 14, padding: '12px 16px', marginBottom: 22, fontSize: 13, color: 'rgba(255,255,255,.82)', textAlign: 'left', lineHeight: 1.65 }}>
           <div>✅ <strong>Free Account:</strong> Watch <strong>{uLimit} videos every 24h</strong> + Bookmarks</div>
-          <div>👑 <strong>VIP Premium (₹100):</strong> <strong>Unlimited streaming</strong>, 40%+ VIP collection, Downloads &amp; Zero Ads</div>
+          <div>👑 <strong>VIP Premium (₹59+):</strong> <strong>Unlimited streaming</strong>, 60%+ VIP collection, Downloads &amp; Zero Ads</div>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
           <Link href="/register" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15 }}>🚀 Create Free Account ({uLimit}/day)</Link>
@@ -522,7 +522,7 @@ export default function WatchPage() {
         <div style={{ maxWidth: 420, width: '100%', background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.3)', borderRadius: 16, padding: '14px 18px', marginBottom: 22, fontSize: 13, color: 'rgba(255,255,255,.82)', textAlign: 'left', lineHeight: 1.7 }}>
           <div style={{ fontWeight: 800, color: '#fbbf24', marginBottom: 4 }}>👑 Why upgrade to VIP Premium?</div>
           <div>• Unlimited videos 24/7 — never wait for timer resets</div>
-          <div>• Instant unlock of all 40%+ VIP Exclusive &amp; Insta Viral clips</div>
+          <div>• Instant unlock of all 60%+ VIP Exclusive &amp; Insta Viral clips</div>
           <div>• Offline HD downloads + Zero Ads · Starts at ₹100 (₹5/day)</div>
         </div>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -550,7 +550,7 @@ export default function WatchPage() {
         </button>
         <div style={{ fontSize: 56, marginBottom: 16 }}>💎</div>
         <h1 style={{ fontSize: 26, fontWeight: 900, marginBottom: 10, background: 'linear-gradient(to right,#fbcfe8,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Exclusive VIP Video</h1>
-        <p style={{ color: 'rgba(255,255,255,.65)', marginBottom: 24, maxWidth: 420, lineHeight: 1.6 }}>This video belongs to our VIP Collection. Unlock all 40%+ VIP clips, Insta Viral &amp; unlimited streaming starting at ₹59!</p>
+        <p style={{ color: 'rgba(255,255,255,.65)', marginBottom: 24, maxWidth: 420, lineHeight: 1.6 }}>This video belongs to our VIP Collection. Unlock all 60%+ VIP clips, Insta Viral &amp; unlimited streaming starting at ₹59!</p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
           <Link href="/premium" style={{ padding: '12px 26px', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', borderRadius: 12, color: '#fff', fontWeight: 800, textDecoration: 'none', fontSize: 15 }}>💎 Get Premium VIP (from ₹59)</Link>
           {!user && (
@@ -692,8 +692,10 @@ export default function WatchPage() {
               ☰
             </button>
             <Link href="/gallery" className="brand-logo">
-              <span className="brand-icon">🔥</span>
-              <span className="brand-title">DesiHawas</span>
+              <span className="brand-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <span style={{ background: '#facc15', color: '#000', padding: '1px 6px', borderRadius: 5, fontWeight: 900 }}>Fap</span>
+                <span style={{ color: '#fff', fontWeight: 900 }}>Zora</span>
+              </span>
             </Link>
             <Link href="/gallery" className="back-link">
               ← Gallery
@@ -1045,7 +1047,7 @@ export default function WatchPage() {
                 <RelatedVideoCard
                   key={relId}
                   relId={relId}
-                  title={allTitles[String(relId)] || (user?.role === 'admin' || user?.role === 'advisor' ? `Exclusive Video #${relId}` : 'Exclusive DesiHawas Video')}
+                  title={allTitles[String(relId)] || (user?.role === 'admin' || user?.role === 'advisor' ? `Exclusive Video #${relId}` : 'Exclusive FapZora Video')}
                   thumbSrc={thumbSrc}
                   user={user}
                   isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
