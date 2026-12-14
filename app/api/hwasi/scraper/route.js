@@ -242,8 +242,8 @@ export async function GET(req) {
     const newVideos = [];
     let knownCount = 0;
 
-    // 2. Fetch single WordPress API page (e.g. 10 posts)
-    const apiUrl = `${cfg.wpApi}?per_page=${perPage}&page=${page}&_fields=id,link,title,yoast_head_json`;
+    // 2. Fetch single WordPress API page (with embedded featured media + Yoast OG image)
+    const apiUrl = `${cfg.wpApi}?per_page=${perPage}&page=${page}&_embed=wp:featuredmedia&_fields=id,link,title,yoast_head_json,_links,_embedded`;
     const res = await fetch(apiUrl, {
       headers: {
         'User-Agent': UA,
@@ -286,12 +286,15 @@ export async function GET(req) {
       });
     }
 
-    // 3. Inspect posts in parallel with individual 3.5s timeouts (prevents Cloudflare 524 timeouts)
+    // 3. Inspect posts in parallel with individual 5s timeouts
     const postResults = await Promise.allSettled(
       posts.map(async (p) => {
         const rawTitle = cleanTitle(p.title?.rendered || '');
         const postLink = p.link || '';
-        let thumbUrl = p.yoast_head_json?.og_image?.[0]?.url || '';
+        const wpThumb = p.yoast_head_json?.og_image?.[0]?.url
+          || p._embedded?.['wp:featuredmedia']?.[0]?.source_url
+          || '';
+        let thumbUrl = wpThumb;
 
         if (!postLink) return null;
 
@@ -300,6 +303,7 @@ export async function GET(req) {
             headers: {
               'User-Agent': UA,
               'Accept': 'text/html,application/xhtml+xml',
+              'Referer': cfg.wpApi.replace('/wp-json/wp/v2/posts', '/'),
             },
             signal: AbortSignal.timeout(5000),
           });
@@ -307,43 +311,70 @@ export async function GET(req) {
           if (!pageRes.ok) return null;
 
           const html = await pageRes.text();
-          const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
           let cdnId = null;
           let cdnUrl = null;
+          let actualCdn = null;
 
-          if (iframeMatch) {
-            const iframeSrc = iframeMatch[1];
-            const qMatch = iframeSrc.match(/q=([a-zA-Z0-9+/=]+)/);
-            if (qMatch) {
-              const decoded = base64ToUtf8(qMatch[1]);
-              const urlDecoded = decodeURIComponent(decoded);
-
-              const m = urlDecoded.match(cfg.cdnPattern);
-              if (m) {
-                cdnId = parseInt(m[1], 10);
-                cdnUrl = m[0];
-              }
-
-              const posterMatch = urlDecoded.match(/poster=["']([^"']+)["']/i);
-              if (posterMatch && posterMatch[1]) {
-                thumbUrl = posterMatch[1];
+          const matchCdnFromText = (txt) => {
+            if (!txt) return false;
+            const mOwn = txt.match(cfg.cdnPattern);
+            if (mOwn) {
+              cdnId = parseInt(mOwn[1], 10);
+              cdnUrl = mOwn[0];
+              actualCdn = siteKey;
+              return true;
+            }
+            if (cfg.isExtra) {
+              const mDesi = txt.match(/https?:\/\/cdn\.desimms\.com\.co\/(\d+)\.mp4/i);
+              if (mDesi) {
+                cdnId = parseInt(mDesi[1], 10);
+                cdnUrl = mDesi[0];
+                actualCdn = 'desimms';
+                return true;
               }
             }
+            return false;
+          };
+
+          // Inspect ALL iframes (supports player-x.php?q=... with URL-safe base64)
+          for (const mIframe of html.matchAll(/<iframe[^>]+src=["']([^"']+)["']/gi)) {
+            const iframeSrc = mIframe[1];
+            const qMatch = iframeSrc.match(/q=([a-zA-Z0-9+/=_-]+)/);
+            if (qMatch) {
+              try {
+                const normB64 = qMatch[1].replace(/-/g, '+').replace(/_/g, '/');
+                const decoded = base64ToUtf8(normB64);
+                const urlDecoded = decodeURIComponent(decoded);
+
+                const posterMatch = urlDecoded.match(/poster=["']([^"']+)["']/i);
+                if (posterMatch?.[1] && !/\.mp4$/i.test(posterMatch[1])) {
+                  thumbUrl = posterMatch[1];
+                }
+                if (matchCdnFromText(urlDecoded)) break;
+              } catch {}
+            }
+            if (!cdnId && matchCdnFromText(iframeSrc)) break;
           }
 
           if (!cdnId) {
-            const directMatch = html.match(cfg.cdnPattern);
-            if (directMatch) {
-              cdnId = parseInt(directMatch[1], 10);
-              cdnUrl = directMatch[0];
-            }
+            matchCdnFromText(html);
+          }
+
+          if (!thumbUrl) {
+            const ogMatch = html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+              || html.match(/content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+            if (ogMatch?.[1]) thumbUrl = ogMatch[1];
           }
 
           if (cdnId) {
-            const systemId = cfg.isExtra ? (cfg.offset + cdnId) : cdnId;
+            let systemId = cdnId;
+            if (cfg.isExtra) {
+              systemId = actualCdn === 'desimms' ? (20000 + cdnId) : (cfg.offset + cdnId);
+            }
             return {
               postId: p.id,
               cdnId,
+              actualCdn: actualCdn || siteKey,
               systemId,
               title: rawTitle,
               thumbnail: thumbUrl,
@@ -463,12 +494,12 @@ export async function POST(req) {
 
       // 3. Save Thumbnail & CDN Mapping
       if (cfg.isExtra || systemId >= 10000) {
-        // Extra CDN (HindiBF)
         if (dataUrl) {
           await saveExtraThumb(systemId, dataUrl);
         }
+        const resolvedCdn = item.actualCdn || (systemId >= 20000 ? 'desimms' : 'hindibf');
         await redis.hset(KEYS.VIDEO_CDN, {
-          [String(systemId)]: JSON.stringify({ cdn: cfg.isExtra ? 'hindibf' : siteKey, vid: String(cdnId) }),
+          [String(systemId)]: JSON.stringify({ cdn: resolvedCdn, vid: String(cdnId) }),
         });
       } else {
         // Primary CDN (DesiMMS)
@@ -477,7 +508,7 @@ export async function POST(req) {
         }
       }
 
-      // 4. Update Range cleanly without corrupting primary range when importing 2500+ extra batch IDs
+      // 4. Update Range cleanly without corrupting primary range or creating phantom gaps
       if (!cfg.isExtra && systemId < 2000) {
         if (systemId > (settings.end || 0)) {
           settings.end = systemId;
@@ -494,9 +525,9 @@ export async function POST(req) {
           settingsChanged = true;
         }
         settings.extraRanges = extraRanges;
-      } else if (cfg.isExtra || systemId >= 10000) {
+      } else if (systemId >= 10000 && systemId < 20000) {
         const extraRanges = settings.extraRanges || [];
-        let hRange = extraRanges.find(r => r.cdnId === 'hindibf' || r.start >= 10000);
+        let hRange = extraRanges.find(r => r.cdnId === 'hindibf' || (r.start >= 10000 && r.start < 20000));
         if (hRange) {
           if (systemId > hRange.end) {
             hRange.end = systemId;

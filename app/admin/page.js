@@ -165,7 +165,8 @@ export default function AdminPage() {
 
   // Auto Scraper & Manual Add State
   const [scrapeSite, setScrapeSite] = useState('desimms');
-  const [scrapePages, setScrapePages] = useState(3);
+  const [scrapePages, setScrapePages] = useState(5);
+  const [scrapeStartPage, setScrapeStartPage] = useState(1);
   const [scrapeDeep, setScrapeDeep] = useState(false);
   const [scrapeScanning, setScrapeScanning] = useState(false);
   const [scrapeResults, setScrapeResults] = useState(null);
@@ -236,9 +237,10 @@ export default function AdminPage() {
     let totalKnown = 0;
 
     try {
-      for (let p = 1; p <= scrapePages; p++) {
-        setScrapeLogs(prev => [...prev, '⏳ Scanning page ' + p + ' of ' + scrapePages + '...']);
-        const res = await secureFetch('/api/hwasi/scraper?site=' + scrapeSite + '&page=' + p + '&perPage=6&deep=' + scrapeDeep);
+      for (let offset = 0; offset < scrapePages; offset++) {
+        const p = (Number(scrapeStartPage) || 1) + offset;
+        setScrapeLogs(prev => [...prev, '⏳ Scanning WordPress page ' + p + ' (' + (offset + 1) + ' of ' + scrapePages + ')...']);
+        const res = await secureFetch('/api/hwasi/scraper?site=' + scrapeSite + '&page=' + p + '&perPage=12&deep=' + scrapeDeep);
         let data = {};
         try {
           const txt = await res.text();
@@ -2283,9 +2285,36 @@ export default function AdminPage() {
                       {campaignResult}
                     </div>
                   )}
-                  <button className="btn btn-primary" disabled={campaignSending} onClick={runEmailCampaign}>
-                    {campaignSending ? '⏳ Sending via Resend…' : '🚀 Send VIP Campaign Email'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button className="btn btn-primary" disabled={campaignSending} onClick={runEmailCampaign}>
+                      {campaignSending ? '⏳ Sending via Resend…' : '🚀 Send VIP Campaign Email'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={campaignSending}
+                      onClick={async () => {
+                        const targetMail = (campaignEmail || 'desiman@mailto.plus').trim();
+                        if (!campaignEmail) setCampaignEmail(targetMail);
+                        setCampaignSending(true);
+                        setCampaignResult('');
+                        try {
+                          const res = await fetch('/api/hwasi/send-campaign', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ target: 'test_key', testEmail: targetMail, dummyKey: 'FC-TEST-7777' }),
+                          });
+                          const d = await res.json();
+                          const msg = res.ok && d.ok ? `✅ Sent dummy VIP Key FC-TEST-7777 to ${targetMail}!` : `❌ ${d.error || 'Failed'}`;
+                          setCampaignResult(msg);
+                          flash(msg, res.ok && d.ok ? 'ok' : 'err');
+                        } catch { setCampaignResult('❌ Network error'); }
+                        finally { setCampaignSending(false); }
+                      }}
+                    >
+                      🔑 Send Dummy Key Test ({campaignEmail || 'desiman@mailto.plus'})
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -2356,17 +2385,29 @@ export default function AdminPage() {
                 {/* Scan Options Row */}
                 <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', background: 'rgba(255,255,255,.03)', borderRadius: 10, margin: '14px 0' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label style={{ fontSize: 13, color: 'var(--text2)' }}>Start page:</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="300"
+                      value={scrapeStartPage}
+                      onChange={e => setScrapeStartPage(Math.max(1, Number(e.target.value) || 1))}
+                      style={{ width: 68, padding: '6px 10px', background: 'rgba(0,0,0,.4)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 6, color: '#fff' }}
+                      title="Use page 1 for newest posts, or page 10+ on HindiBF for original hindibf CDN posts"
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <label style={{ fontSize: 13, color: 'var(--text2)' }}>Pages to scan:</label>
                     <select
                       value={scrapePages}
                       onChange={e => setScrapePages(Number(e.target.value))}
                       style={{ padding: '6px 12px', background: 'rgba(0,0,0,.4)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 6, color: '#fff' }}
                     >
-                      <option value={1}>1 page (20 posts)</option>
-                      <option value={2}>2 pages (40 posts)</option>
-                      <option value={3}>3 pages (60 posts) - Recommended</option>
-                      <option value={5}>5 pages (100 posts)</option>
-                      <option value={10}>10 pages (200 posts)</option>
+                      <option value={1}>1 page (12 posts)</option>
+                      <option value={3}>3 pages (36 posts)</option>
+                      <option value={5}>5 pages (60 posts) - Recommended</option>
+                      <option value={10}>10 pages (120 posts)</option>
+                      <option value={15}>15 pages (180 posts)</option>
                     </select>
                   </div>
 

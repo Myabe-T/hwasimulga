@@ -78,14 +78,18 @@ export async function POST(req) {
 
   const target = body.target || 'test';
   const testEmail = String(body.testEmail || '').trim();
-  const subject = String(body.subject || '🔥 Fresh VIP Drops on FapZora — Unlock Again From ₹59').trim();
+  const isDummyKey = target === 'test_key';
+  const dummyKey = String(body.dummyKey || 'FC-TEST-7777').trim().toUpperCase();
+  const subject = isDummyKey
+    ? `🔑 Your FapZora Trial Pass Key (${dummyKey})`
+    : String(body.subject || '🔥 Fresh VIP Drops on FapZora — Unlock Again From ₹59').trim();
   const message = String(
     body.message ||
     'New exclusive viral & uncensored HD clips just dropped in our 60% VIP collection! Come back today with the ₹59 7-Day Trial Pass — zero ads, 1080p Full HD, and offline downloads.'
   ).trim();
 
   let recipients = [];
-  if (target === 'test') {
+  if (target === 'test' || target === 'test_key') {
     if (!testEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail)) {
       return NextResponse.json({ ok: false, error: 'Enter a valid test email address.' }, { status: 400 });
     }
@@ -110,7 +114,29 @@ export async function POST(req) {
 
   for (const r of batch) {
     const safeName = escapeHtml(r.username || 'Member');
-    const html = `
+    const html = isDummyKey
+      ? `
+        <div style="background:#060010;color:#f8fafc;font-family:Inter,system-ui,sans-serif;padding:32px 16px;">
+          <div style="max-width:520px;margin:0 auto;background:#120524;border:1px solid rgba(250,204,21,0.3);border-radius:18px;padding:28px;">
+            <div style="font-size:22px;font-weight:900;margin-bottom:14px;">
+              <span style="background:#facc15;color:#000;padding:2px 8px;border-radius:6px;">Fap</span><span style="color:#fff;">Zora</span>
+              <span style="font-size:11px;color:#f472b6;margin-left:8px;letter-spacing:1px;">VIP ACCESS TEST</span>
+            </div>
+            <h1 style="font-size:20px;margin:0 0 10px;color:#fff;">Your VIP Access Key is Ready!</h1>
+            <p style="font-size:14px;color:#cbd5e1;line-height:1.6;margin:0 0 18px;">
+              Here is your test delivery for <strong>Trial Pass</strong> (7 days · ₹59). Copy the key below and redeem it on FapZora:
+            </p>
+            <div style="background:#060010;border:1px dashed #facc15;border-radius:12px;padding:16px;text-align:center;margin-bottom:20px;">
+              <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:6px;">Your VIP Key</div>
+              <div style="font-size:24px;font-weight:900;letter-spacing:2px;color:#facc15;font-family:monospace;">${escapeHtml(dummyKey)}</div>
+            </div>
+            <a href="https://fapzora.com/premium" style="display:block;text-align:center;background:linear-gradient(135deg,#ec4899,#8b5cf6);color:#fff;text-decoration:none;font-weight:800;font-size:15px;padding:13px 20px;border-radius:12px;">
+              Activate Key on FapZora →
+            </a>
+          </div>
+        </div>
+      `
+      : `
       <div style="background:#060010;color:#f8fafc;font-family:Inter,system-ui,sans-serif;padding:32px 16px;">
         <div style="max-width:520px;margin:0 auto;background:#120524;border:1px solid rgba(250,204,21,0.3);border-radius:18px;padding:28px;">
           <div style="font-size:22px;font-weight:900;margin-bottom:14px;">
