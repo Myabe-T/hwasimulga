@@ -38,17 +38,21 @@ function isSafeWrapperHopUrl(rawUrl) {
   }
 }
 
+function cleanCdata(raw) {
+  return String(raw || '').replace(/^\s*<!\[CDATA\[/i, '').replace(/\]\]>\s*$/i, '').trim();
+}
+
 function extractTagValue(xml, tag) {
-  const re = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i');
+  const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
   const m = xml.match(re);
-  return m ? m[1].trim() : '';
+  return m ? cleanCdata(m[1]) : '';
 }
 
 function extractAllTagUrls(xml, tag) {
-  const re = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'gi');
+  const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'gi');
   const out = [];
   for (const m of xml.matchAll(re)) {
-    const u = (m[1] || '').trim();
+    const u = cleanCdata(m[1]);
     if (/^https?:\/\//i.test(u) && !out.includes(u)) out.push(u);
   }
   return out;
@@ -119,19 +123,19 @@ export async function GET(req) {
       break;
     }
 
-    // 1. Check <Linear> MediaFile (MP4 pre-roll video)
-    const mediaMatches = [...xml.matchAll(/<MediaFile([^>]*)>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/MediaFile>/gi)];
+    // 1. Check <Linear> MediaFile (MP4 pre-roll video) — use \b so <MediaFiles> container is skipped
+    const mediaMatches = [...xml.matchAll(/<MediaFile\b([^>]*)>([\s\S]*?)<\/MediaFile>/gi)];
     let mediaUrl = '';
     for (const m of mediaMatches) {
       const mime = getAttr(m[1], 'type').toLowerCase();
-      const urlCandidate = (m[2] || '').trim();
+      const urlCandidate = cleanCdata(m[2]);
       if (mime.includes('mp4') && /^https?:\/\//i.test(urlCandidate)) {
         mediaUrl = urlCandidate;
         break;
       }
     }
     if (!mediaUrl && mediaMatches[0]?.[2]) {
-      const cand = mediaMatches[0][2].trim();
+      const cand = cleanCdata(mediaMatches[0][2]);
       if (/^https?:\/\//i.test(cand)) mediaUrl = cand;
     }
 
