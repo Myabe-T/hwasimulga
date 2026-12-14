@@ -4028,15 +4028,33 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                {/* Video Pre-Roll VAST + Popunder Timing */}
+                {/* Video Pre-Roll VAST + 2nd Ad Network Stacking */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginBottom: 18 }}>
                   <div>
-                    <label className={styles.fieldLabel}>🎬 Video Pre-Roll VAST URL (5s Skip Before Video)</label>
+                    <label className={styles.fieldLabel}>🎬 ExoClick Video Pre-Roll VAST URL (Video &rarr; In-Stream)</label>
                     <input
                       className="input"
                       placeholder="https://s.magsrv.com/splash.php?idzone=..."
                       value={adsConfig.vastUrl || ''}
                       onChange={e => setAdsConfig(c => ({ ...c, vastUrl: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>🔁 2nd Network VAST Fallback URL (TrafficStars / JuicyAds)</label>
+                    <input
+                      className="input"
+                      placeholder="https://... (runs if ExoClick VAST has no fill)"
+                      value={adsConfig.vastFallbackUrl || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, vastFallbackUrl: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>💸 2nd Ad Network Script URL (Adsterra Social Bar / Native JS)</label>
+                    <input
+                      className="input"
+                      placeholder="https://...js OR paste <script src='https://...'> tag"
+                      value={adsConfig.secondNetworkScriptUrl || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, secondNetworkScriptUrl: e.target.value }))}
                     />
                   </div>
                   <div>

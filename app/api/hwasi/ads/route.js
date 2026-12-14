@@ -23,10 +23,27 @@ const DEFAULT_ADS_CONFIG = {
   mobilePopunderZoneId: '',
   mobileInstantMsgZoneId: '',
   mobileInterstitialZoneId: '',
-  // Video Pre-Roll VAST URL (e.g. https://s.magsrv.com/splash.php?idzone=...)
+  // Video Pre-Roll VAST URLs (e.g. https://s.magsrv.com/splash.php?idzone=...)
   vastUrl: '',
+  vastFallbackUrl: '',
+  // 2nd Ad Network (e.g. Adsterra Social Bar / TrafficStars JS URL — accepts https:// URL or <script src="...">)
+  secondNetworkScriptUrl: '',
   popunderCooldownHours: 2,
 };
+
+function parseHttpsUrl(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  const srcMatch = s.match(/src=["'](https:\/\/[^"']+)["']/i);
+  const candidate = srcMatch ? srcMatch[1].trim() : s;
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== 'https:') return '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
 
 let cachedAds = null;
 let cachedAdsExp = 0;
@@ -88,7 +105,9 @@ export async function PUT(req) {
     mobilePopunderZoneId: parseZoneId(body.mobilePopunderZoneId),
     mobileInstantMsgZoneId: parseZoneId(body.mobileInstantMsgZoneId),
     mobileInterstitialZoneId: parseZoneId(body.mobileInterstitialZoneId),
-    vastUrl: String(body.vastUrl || '').trim(),
+    vastUrl: parseHttpsUrl(body.vastUrl),
+    vastFallbackUrl: parseHttpsUrl(body.vastFallbackUrl),
+    secondNetworkScriptUrl: parseHttpsUrl(body.secondNetworkScriptUrl),
     popunderCooldownHours: Math.max(0.25, Math.min(24, Number(body.popunderCooldownHours) || 2)),
   };
 

@@ -847,9 +847,9 @@ export default function WatchPage() {
           </div>
 
           {/* ── Top Banner Above Video Player (Non-VIP Only) ── */}
-          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (
+          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId) && (
             <ExoClickZone
-              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerTopZoneId || adsConfig.webBannerTopZoneId) : adsConfig.webBannerTopZoneId}
+              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerTopZoneId || adsConfig.webBannerTopZoneId) : (adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId)}
               defaultSuffix="2"
               classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
               label="Sponsored"
@@ -867,6 +867,7 @@ export default function WatchPage() {
                 title={title}
                 isPremium={Boolean(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor')}
                 vastUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastUrl || '') : ''}
+                vastFallbackUrl={adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') ? (adsConfig.vastFallbackUrl || '') : ''}
                 onPlayerInteract={() => setPopunderArmed(true)}
                 autoPlay={true}
                 onAspectChange={({ isPortrait }) => setIsPortrait(Boolean(isPortrait))}
@@ -877,7 +878,7 @@ export default function WatchPage() {
             {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerSideZoneId || adsConfig.mobileBannerSideZoneId) && (
               <aside className="player-side-ad-col">
                 <ExoClickZone
-                  zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerSideZoneId || adsConfig.webBannerSideZoneId) : adsConfig.webBannerSideZoneId}
+                  zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerSideZoneId || adsConfig.webBannerSideZoneId) : (adsConfig.webBannerSideZoneId || adsConfig.mobileBannerSideZoneId)}
                   defaultSuffix="2"
                   classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
                   label="Advertisement"
@@ -1118,7 +1119,7 @@ export default function WatchPage() {
           {/* ── Banner Near Comments (Non-VIP Only) ── */}
           {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId) && (
             <ExoClickZone
-              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerBottomZoneId || adsConfig.webBannerBottomZoneId) : adsConfig.webBannerBottomZoneId}
+              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerBottomZoneId || adsConfig.webBannerBottomZoneId) : (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId)}
               defaultSuffix="2"
               classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
               label="Sponsored"

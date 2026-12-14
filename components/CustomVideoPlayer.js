@@ -22,6 +22,7 @@ export default function CustomVideoPlayer({
   title,
   isPremium = false,
   vastUrl = '',
+  vastFallbackUrl = '',
   onPlayerInteract,
   isBookmarked = false,
   onBookmark,
@@ -114,9 +115,9 @@ export default function CustomVideoPlayer({
     triggerShowControls();
   }, [triggerShowControls]);
 
-  // Fetch VAST Pre-Roll Video Ad when non-VIP user opens video
+  // Fetch VAST Pre-Roll Video Ad when non-VIP user opens video (with 2nd-network VAST fallback on no-fill)
   useEffect(() => {
-    if (!src || isPremium || !vastUrl) {
+    if (!src || isPremium || (!vastUrl && !vastFallbackUrl)) {
       setAdState('done');
       setAdMedia(null);
       return;
@@ -126,26 +127,36 @@ export default function CustomVideoPlayer({
     setAdMedia(null);
     setAdSkipLeft(5);
 
-    fetch(`/api/hwasi/vast?url=${encodeURIComponent(vastUrl)}`)
-      .then((r) => r.json())
-      .then((d) => {
+    const tryVast = async (tagUrl) => {
+      const r = await fetch(`/api/hwasi/vast?url=${encodeURIComponent(tagUrl)}`);
+      const d = await r.json();
+      if (d?.ok && d?.mediaUrl) return d;
+      return null;
+    };
+
+    (async () => {
+      try {
+        let filled = vastUrl ? await tryVast(vastUrl) : null;
+        if (!filled && !cancelled && vastFallbackUrl) {
+          filled = await tryVast(vastFallbackUrl);
+        }
         if (cancelled) return;
-        if (d?.ok && d?.mediaUrl) {
-          setAdMedia(d);
+        if (filled) {
+          setAdMedia(filled);
           setAdState('playing');
-          if (d.impression) {
-            fetch(d.impression, { mode: 'no-cors' }).catch(() => {});
+          if (filled.impression) {
+            fetch(filled.impression, { mode: 'no-cors' }).catch(() => {});
           }
         } else {
           setAdState('done');
         }
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setAdState('done');
-      });
+      }
+    })();
 
     return () => { cancelled = true; };
-  }, [src, isPremium, vastUrl]);
+  }, [src, isPremium, vastUrl, vastFallbackUrl]);
 
   // Countdown timer for VAST Pre-Roll Skip button
   useEffect(() => {

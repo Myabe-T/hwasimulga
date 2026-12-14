@@ -94,13 +94,30 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
   const prefix = adsConfig?.exoClassPrefix || 'eas6a97888e';
   const instantSpec = isMobile
     ? (adsConfig?.mobileInstantMsgZoneId || adsConfig?.webInstantMsgZoneId)
-    : adsConfig?.webInstantMsgZoneId;
+    : (adsConfig?.webInstantMsgZoneId || adsConfig?.mobileInstantMsgZoneId);
   const interstitialSpec = isMobile
     ? (adsConfig?.mobileInterstitialZoneId || adsConfig?.webInterstitialZoneId)
-    : adsConfig?.webInterstitialZoneId;
+    : (adsConfig?.webInterstitialZoneId || adsConfig?.mobileInterstitialZoneId);
   const popSpec = isMobile
     ? (adsConfig?.mobilePopunderZoneId || adsConfig?.webPopunderZoneId)
-    : adsConfig?.webPopunderZoneId;
+    : (adsConfig?.webPopunderZoneId || adsConfig?.mobilePopunderZoneId);
+
+  // Inject optional 2nd Ad Network script (e.g. Adsterra Social Bar / Native JS) for non-VIP viewers only
+  useEffect(() => {
+    const scriptUrl = String(adsConfig?.secondNetworkScriptUrl || '').trim();
+    if (!adsConfig?.adsEnabled || isPremium || !scriptUrl.startsWith('https://')) return;
+    if (document.getElementById('fz-second-ad-network-js')) return;
+    const sc = document.createElement('script');
+    sc.id = 'fz-second-ad-network-js';
+    sc.async = true;
+    sc.type = 'text/javascript';
+    sc.src = scriptUrl;
+    document.body.appendChild(sc);
+    return () => {
+      const existing = document.getElementById('fz-second-ad-network-js');
+      if (existing) existing.remove();
+    };
+  }, [adsConfig?.adsEnabled, adsConfig?.secondNetworkScriptUrl, isPremium]);
 
   useEffect(() => {
     if (!adsConfig?.adsEnabled || isPremium || !popSpec || !popunderArmed) {
