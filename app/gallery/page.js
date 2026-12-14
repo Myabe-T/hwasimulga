@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import styles from './gallery.module.css';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
+import { ExoClickZone } from '@/components/ExoClickAds';
 
 function SaleCountdown() {
   const calc = () => {
@@ -150,6 +151,7 @@ export default function GalleryPage() {
   const [streakInfo, setStreakInfo] = useState(null);
   const [referralInfo, setReferralInfo] = useState(null);
   const [streakBanner, setStreakBanner] = useState('');
+  const [adsConfig, setAdsConfig] = useState(null);
   const tabPillRef = useRef(null);
 
   // Auto-scroll active tab into view on mobile and tablet
@@ -343,8 +345,9 @@ export default function GalleryPage() {
       setVideoTitles(titlesObj);
       setAllIds(allVideoIds);
 
-      // Fetch plans and curated sections for all visitors (guests and members alike)
+      // Fetch plans, curated sections, and push ad config for all visitors
       fetch('/api/hwasi/plans').then(x=>x.json()).then(d=>setPlans(d.plans||null)).catch(()=>{});
+      fetch('/api/hwasi/ads').then(x=>x.json()).then(a=>{ if (a && typeof a === 'object') setAdsConfig(a); }).catch(()=>{});
       fetch('/api/hwasi/curated').then(x=>x.json()).then(c => {
         setCurated(c.error ? { trending:[], popular:[], instaviral:[], premium:[], fullCollection:[] } : c);
         setCuratedLoading(false);
@@ -2010,6 +2013,15 @@ export default function GalleryPage() {
             >✓ I Understand</button>
           </div>
         </div>
+      )}
+
+      {/* ── Home Page Push Notification Ad (Non-VIP & Guests Only) ── */}
+      {adsConfig?.adsEnabled && adsConfig?.pushZoneId && !isPrem && !isPrivileged && (
+        <ExoClickZone
+          zoneSpec={adsConfig.pushZoneId}
+          defaultSuffix="29"
+          classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+        />
       )}
 
       </div>

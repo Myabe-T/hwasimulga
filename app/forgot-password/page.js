@@ -1,71 +1,79 @@
 'use client';
 import { useState } from 'react';
 import styles from '../login/login.module.css';
-import { auth } from '@/lib/firebase';
-import { sendPasswordResetEmail, createUserWithEmailAndPassword } from 'firebase/auth';
-
-async function safeSendPasswordResetEmail(authInstance, email) {
-  try {
-    const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?reset=1` : 'https://fapzora.com/login?reset=1',
-      handleCodeInApp: false,
-    };
-    await sendPasswordResetEmail(authInstance, email, actionCodeSettings);
-    return true;
-  } catch (err) {
-    console.warn('Custom actionCodeSettings reset failed, falling back to standard Firebase email:', err?.code || err?.message);
-    // Standard Firebase password reset never fails with unauthorized-continue-uri
-    await sendPasswordResetEmail(authInstance, email);
-    return true;
-  }
-}
+import TurnstileWidget from '@/components/TurnstileWidget';
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail]     = useState('');
+  const [step, setStep] = useState(1); // 1=email, 2=otp+newpass, 3=done
+  const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [done, setDone]       = useState(false);
-  const [err, setErr]         = useState('');
+  const [err, setErr] = useState('');
+  const [info, setInfo] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
-  async function handleSubmit(e) {
+  async function handleSendOtp(e) {
     e.preventDefault();
-    setErr(''); setLoading(true);
-    const cleanEmail = email.trim().toLowerCase();
-
+    setErr('');
+    setInfo('');
+    if (turnstileRequired && !turnstileToken) {
+      setErr('Please complete the Cloudflare verification check first.');
+      return;
+    }
+    setLoading(true);
     try {
-      // 1. Send password reset email safely
-      try {
-        await safeSendPasswordResetEmail(auth, cleanEmail);
-        setDone(true);
-      } catch (fbErr) {
-        if (fbErr.code === 'auth/user-not-found') {
-          // Check if this is an existing database user who hasn't been migrated to Firebase
-          const chk = await fetch('/api/hwasi/check-email?email=' + encodeURIComponent(cleanEmail)).then(r => r.json()).catch(() => ({ exists: false }));
-          if (chk.exists) {
-            // Create Firebase Auth account on the fly and send reset email
-            try {
-              const tempPass = 'TempReset#' + Math.random().toString(36).slice(2) + '!7A';
-              await createUserWithEmailAndPassword(auth, cleanEmail, tempPass);
-              await safeSendPasswordResetEmail(auth, cleanEmail);
-              setDone(true);
-              return;
-            } catch (createErr) {
-              console.error('Failed to provision user for reset:', createErr);
-            }
-          } else {
-            setErr('No account found with this email address. Please register for a free account.');
-            return;
-          }
-        } else if (fbErr.code === 'auth/invalid-email') {
-          setErr('Please enter a valid email address.');
-          return;
-        } else if (fbErr.code === 'auth/too-many-requests') {
-          setErr('Too many requests sent. Please wait a few minutes before trying again.');
-          return;
-        }
-        // General error or fallback
-        console.warn('Password reset error:', fbErr);
-        setDone(true);
+      const res = await fetch('/api/hwasi/forgot-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send', email: email.trim().toLowerCase(), turnstileToken }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        setTurnstileResetKey(k => k + 1);
+        setErr(d.error || 'Could not send OTP.');
+        return;
       }
+      setInfo(`6-digit OTP sent to ${email.trim().toLowerCase()} (check inbox & spam).`);
+      setStep(2);
+    } catch {
+      setErr('Network error sending OTP. Please retry.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResetWithOtp(e) {
+    e.preventDefault();
+    setErr('');
+    if (newPassword !== confirmPass) {
+      setErr('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/hwasi/forgot-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify-reset',
+          email: email.trim().toLowerCase(),
+          otp: otp.trim(),
+          newPassword,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) {
+        setErr(d.error || 'Failed to verify OTP.');
+        return;
+      }
+      setStep(3);
+    } catch {
+      setErr('Network error resetting password. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -85,27 +93,13 @@ export default function ForgotPasswordPage() {
             <span className={styles.logoText}>FapZora</span>
           </div>
 
-          {done ? (
-            <div style={{ textAlign: 'center', padding: '24px 0' }}>
-              <div style={{ fontSize: 52, marginBottom: 14 }}>✉️</div>
-              <h2 style={{ fontSize: 20, fontWeight: 800, color: '#fff', marginBottom: 8 }}>Check your inbox!</h2>
-              <p style={{ fontSize: 14, color: 'rgba(255,255,255,.6)', lineHeight: 1.7, marginBottom: 6 }}>
-                If an account exists for <strong style={{ color: '#a78bfa' }}>{email}</strong>, we have sent a secure password reset link.
-              </p>
-              <p style={{ fontSize: 13, color: 'rgba(255,255,255,.35)', marginBottom: 24 }}>
-                Please check your inbox and spam folder. Click the link in the email to set a new password.
-              </p>
-              <a href="/login" style={{ display: 'inline-block', background: 'linear-gradient(135deg,#7c3aed,#ec4899)', color: '#fff', padding: '11px 28px', borderRadius: 12, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>
-                ← Back to Login
-              </a>
-            </div>
-          ) : (
+          {step === 1 && (
             <>
-              <h1 className={styles.heading}>Forgot Password?</h1>
-              <p className={styles.sub}>Enter your email — we will send a secure password reset link</p>
-              <form onSubmit={handleSubmit} className={styles.form}>
+              <h1 className={styles.heading}>Reset Password (OTP)</h1>
+              <p className={styles.sub}>Enter your email — we will send a 6-digit OTP via FapZora Mail</p>
+              <form onSubmit={handleSendOtp} className={styles.form}>
                 <div className={styles.field}>
-                  <label className={styles.label}>Email Address</label>
+                  <label className={styles.label}>Registered Email Address</label>
                   <div className={styles.inputWrap}>
                     <svg className={styles.inputIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
@@ -120,22 +114,99 @@ export default function ForgotPasswordPage() {
                     />
                   </div>
                 </div>
+
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  onStatusChange={setTurnstileRequired}
+                  resetKey={turnstileResetKey}
+                />
+
                 {err && <div className={styles.error}>{err}</div>}
-                <button type="submit" className={styles.submitBtn} disabled={loading || !email}>
-                  {loading ? 'Sending…' : '🔑 Send Reset Link'}
+                <button type="submit" className={styles.submitBtn} disabled={loading || (turnstileRequired && !turnstileToken)}>
+                  {loading ? 'Sending OTP…' : '✉️ Send 6-Digit OTP'}
                 </button>
-                <div className={styles.registerLink}>
-                  Remember your password? <a href="/login">Sign in</a>
-                </div>
               </form>
             </>
           )}
 
-          <div style={{ marginTop: 28, textAlign: 'center', position: 'relative' }}>
-            <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'linear-gradient(90deg,transparent,rgba(236,72,153,.3),transparent)' }} />
-            <span style={{ background: '#0e0713', padding: '0 10px', position: 'relative', fontSize: 11, color: 'rgba(236,72,153,.6)', letterSpacing: '.1em', textTransform: 'uppercase', fontWeight: 800 }}>
-              Secure &amp; Private
-            </span>
+          {step === 2 && (
+            <>
+              <h1 className={styles.heading}>Enter OTP Code</h1>
+              <p className={styles.sub}>{info || `Enter the 6-digit code sent to ${email}`}</p>
+              <form onSubmit={handleResetWithOtp} className={styles.form}>
+                <div className={styles.field}>
+                  <label className={styles.label}>6-Digit OTP Code</label>
+                  <input
+                    className={`input ${styles.input}`}
+                    style={{ textAlign: 'center', fontSize: 20, letterSpacing: 6, fontWeight: 900, paddingLeft: 14 }}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={otp}
+                    onChange={e => setOtp(e.target.value.replace(/[^\d]/g, ''))}
+                    required
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>New Password (6+ chars, A-Z, a-z, 0-9, symbol)</label>
+                  <div className={styles.inputWrap}>
+                    <input
+                      className={`input ${styles.input}`}
+                      style={{ paddingLeft: 14 }}
+                      type={showPass ? 'text' : 'password'}
+                      placeholder="New strong password"
+                      value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)}
+                      required
+                    />
+                    <button type="button" className={styles.eyeBtn} onClick={() => setShowPass(!showPass)}>
+                      {showPass ? '🙈' : '👁️'}
+                    </button>
+                  </div>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.label}>Confirm New Password</label>
+                  <input
+                    className={`input ${styles.input}`}
+                    style={{ paddingLeft: 14 }}
+                    type={showPass ? 'text' : 'password'}
+                    placeholder="Confirm new password"
+                    value={confirmPass}
+                    onChange={e => setConfirmPass(e.target.value)}
+                    required
+                  />
+                </div>
+                {err && <div className={styles.error}>{err}</div>}
+                <button type="submit" className={styles.submitBtn} disabled={loading}>
+                  {loading ? 'Updating Password…' : '🔐 Verify OTP & Reset Password'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setStep(1); setErr(''); }}
+                  style={{ marginTop: 10, background: 'none', border: 'none', color: 'rgba(255,255,255,.5)', fontSize: 12.5, cursor: 'pointer', width: '100%' }}
+                >
+                  ← Change email or resend OTP
+                </button>
+              </form>
+            </>
+          )}
+
+          {step === 3 && (
+            <div style={{ textAlign: 'center', padding: '20px 0' }}>
+              <div style={{ fontSize: 52, marginBottom: 12 }}>✅</div>
+              <h2 style={{ fontSize: 20, fontWeight: 800, color: '#fff', marginBottom: 8 }}>Password Updated!</h2>
+              <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,.65)', marginBottom: 20 }}>
+                Your password has been reset. You can now sign in immediately.
+              </p>
+              <a href="/login?reset=1" style={{ display: 'inline-block', background: 'linear-gradient(135deg,#ec4899,#8b5cf6)', color: '#fff', padding: '12px 28px', borderRadius: 12, textDecoration: 'none', fontWeight: 800, fontSize: 14 }}>
+                Sign In Now →
+              </a>
+            </div>
+          )}
+
+          <div style={{ textAlign: 'center', marginTop: 16 }}>
+            <a href="/login" style={{ fontSize: 13, color: '#a78bfa', textDecoration: 'none' }}>← Back to Login</a>
           </div>
         </div>
       </div>

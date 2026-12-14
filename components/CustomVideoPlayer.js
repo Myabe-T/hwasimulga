@@ -78,6 +78,7 @@ export default function CustomVideoPlayer({
   const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'done'
   const [adMedia, setAdMedia] = useState(null);
   const [adSkipLeft, setAdSkipLeft] = useState(5);
+  const [adMuted, setAdMuted] = useState(true);
 
   // In-Video Pause Banner Ad state (triggered on pause for non-VIP viewers)
   const [pauseAdOpen, setPauseAdOpen] = useState(false);
@@ -586,7 +587,10 @@ export default function CustomVideoPlayer({
           <video
             src={adMedia.mediaUrl}
             autoPlay
+            muted={adMuted}
             playsInline
+            webkit-playsinline="true"
+            onCanPlay={(e) => { try { e.currentTarget.play().catch(() => {}); } catch {} }}
             onEnded={finishAd}
             onError={finishAd}
             onClick={() => {
@@ -598,17 +602,29 @@ export default function CustomVideoPlayer({
           />
           {/* Top-left Ad badge + VIP Skip Nudge */}
           <div style={{
-            position: 'absolute', top: 12, left: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', zIndex: 72,
+            position: 'absolute', top: 10, left: 10, right: 10, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', zIndex: 75, justifyContent: 'space-between',
           }}>
-            <span style={{ background: 'rgba(250,204,21,0.92)', color: '#000', fontSize: 11, fontWeight: 900, padding: '3px 8px', borderRadius: 6 }}>
-              AD
-            </span>
-            <a
-              href="/premium"
-              style={{ background: 'rgba(12,4,24,0.88)', border: '1px solid rgba(250,204,21,0.45)', color: '#fde047', fontSize: 11.5, fontWeight: 800, padding: '4px 10px', borderRadius: 999, textDecoration: 'none' }}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ background: 'rgba(250,204,21,0.94)', color: '#000', fontSize: 11, fontWeight: 900, padding: '3px 8px', borderRadius: 6 }}>
+                AD
+              </span>
+              <a
+                href="/premium"
+                style={{ background: 'rgba(12,4,24,0.88)', border: '1px solid rgba(250,204,21,0.45)', color: '#fde047', fontSize: 11, fontWeight: 800, padding: '4px 10px', borderRadius: 999, textDecoration: 'none' }}
+              >
+                Skip ads forever — ₹59 →
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAdMuted(m => !m)}
+              style={{
+                background: 'rgba(0,0,0,0.72)', border: '1px solid rgba(255,255,255,0.28)', color: '#fff',
+                borderRadius: 999, padding: '4px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+              }}
             >
-              Tired of ads? Skip forever — ₹59 Trial →
-            </a>
+              {adMuted ? '🔇 Sound' : '🔊 Muted'}
+            </button>
           </div>
           {/* Bottom-left Advertiser Link */}
           {adMedia.clickThrough && (
@@ -617,30 +633,31 @@ export default function CustomVideoPlayer({
               target="_blank"
               rel="noopener noreferrer"
               style={{
-                position: 'absolute', bottom: 14, left: 14, zIndex: 72,
-                background: 'rgba(0,0,0,0.75)', border: '1px solid rgba(255,255,255,0.22)', color: '#fff',
-                padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none',
+                position: 'absolute', bottom: 12, left: 12, zIndex: 80,
+                background: 'rgba(0,0,0,0.78)', border: '1px solid rgba(255,255,255,0.25)', color: '#fff',
+                padding: '7px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none',
               }}
             >
               Visit Sponsor ↗
             </a>
           )}
-          {/* Bottom-right Skip Ad Countdown Button */}
+          {/* Bottom-right Skip Ad Countdown Button (Desktop & Mobile Touch Ready) */}
           <button
             type="button"
             disabled={adSkipLeft > 0}
             onClick={() => { if (adSkipLeft === 0) finishAd(); }}
             style={{
-              position: 'absolute', bottom: 14, right: 14, zIndex: 72,
-              background: adSkipLeft > 0 ? 'rgba(0,0,0,0.82)' : 'linear-gradient(135deg,#facc15,#eab308)',
+              position: 'absolute', bottom: 12, right: 12, zIndex: 80,
+              background: adSkipLeft > 0 ? 'rgba(0,0,0,0.86)' : 'linear-gradient(135deg,#facc15,#eab308)',
               color: adSkipLeft > 0 ? '#e2e8f0' : '#000',
-              border: adSkipLeft > 0 ? '1px solid rgba(255,255,255,0.25)' : 'none',
-              padding: '8px 16px',
+              border: adSkipLeft > 0 ? '1px solid rgba(255,255,255,0.3)' : 'none',
+              padding: '9px 16px',
               borderRadius: 10,
               fontSize: 13,
               fontWeight: 900,
               cursor: adSkipLeft > 0 ? 'default' : 'pointer',
-              boxShadow: adSkipLeft === 0 ? '0 4px 16px rgba(250,204,21,0.4)' : 'none',
+              boxShadow: adSkipLeft === 0 ? '0 4px 18px rgba(250,204,21,0.45)' : 'none',
+              touchAction: 'manipulation',
             }}
           >
             {adSkipLeft > 0 ? `Skip Ad in ${adSkipLeft}s` : 'Skip Ad ▶▶'}

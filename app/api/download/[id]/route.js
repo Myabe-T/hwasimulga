@@ -27,6 +27,8 @@ export async function GET(req, { params }) {
   }
   const cdnInfo = await getVideoCdn(String(rawId));
   const token = await signVideoId(String(rawId), cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
-  // Redirect to our signed token endpoint with ?dl=1 flag for download headers
-  return NextResponse.redirect(new URL(`/api/v/${token}?dl=1`, req.url), 302);
+  const res = NextResponse.redirect(new URL(`/api/v/${token}?dl=1`, req.url), 302);
+  const isHttps = req.url?.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https';
+  res.cookies.set('fz_vgate', '1', { httpOnly: true, secure: Boolean(isHttps), sameSite: 'lax', maxAge: 900, path: '/api/v' });
+  return res;
 }

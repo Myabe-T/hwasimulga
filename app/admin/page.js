@@ -832,7 +832,7 @@ export default function AdminPage() {
     webPopunderZoneId: '', webInstantMsgZoneId: '', webInterstitialZoneId: '',
     mobileBannerTopZoneId: '', mobileBannerSideZoneId: '', mobileBannerBottomZoneId: '',
     mobilePopunderZoneId: '', mobileInstantMsgZoneId: '', mobileInterstitialZoneId: '',
-    vastUrl: '', pauseVastUrl: '', vastFallbackUrl: '', secondNetworkScriptUrl: '', popunderCooldownHours: 2,
+    vastUrl: '', pauseVastUrl: '', vastFallbackUrl: '', pushZoneId: '', secondNetworkScriptUrl: '', popunderCooldownHours: 2,
   });
   const [adsSaving, setAdsSaving] = useState(false);
   const [turnstileCfg, setTurnstileCfg] = useState({ enabled: false, siteKey: '', secretKey: '', hasSecret: false, source: 'none' });
@@ -1096,7 +1096,7 @@ export default function AdminPage() {
       const res = await secureFetch(`/api/hwasi/users/${u.id}/verify`, { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
-        flash(`✅ ${u.username} marked as verified in Database and Firebase!`);
+        flash(`✅ ${u.username} marked as verified in Database!`);
         loadAll();
       } else {
         flash(`❌ ${d.error || 'Failed to verify user'}`, 'err');
@@ -3109,7 +3109,7 @@ export default function AdminPage() {
                             className="btn btn-primary btn-sm"
                             style={{ flex: 1, background: 'linear-gradient(135deg,#10b981,#059669)' }}
                             onClick={() => verifyUserManually(u)}
-                            title="Manually verify this user in Database and Firebase Auth"
+                            title="Manually verify this user in Database"
                           >
                             ✓ Verify User
                           </button>
@@ -4200,6 +4200,15 @@ export default function AdminPage() {
                       step="0.25"
                       value={adsConfig.popunderCooldownHours ?? 2}
                       onChange={e => setAdsConfig(c => ({ ...c, popunderCooldownHours: Number(e.target.value) || 2 }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>🔔 Home Page Push Notification Zone ID (Gallery Home Only)</label>
+                    <input
+                      className="input"
+                      placeholder="Zone ID or <ins class='eas6a97888e29' data-zoneid='6135250'>"
+                      value={adsConfig.pushZoneId || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, pushZoneId: e.target.value }))}
                     />
                   </div>
                   <div>

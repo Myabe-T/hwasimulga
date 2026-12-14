@@ -31,16 +31,26 @@ function makeGuestCookieId() {
     .join('');
 }
 
-function attachGuestCookie(res, req, existingCookieId, generatedId) {
-  if (existingCookieId || !generatedId) return res;
+function attachPlayCookies(res, req, existingGid, guestCookieId, setVgate = false) {
   const isHttps = req.url?.startsWith('https://') || req.headers.get('x-forwarded-proto') === 'https';
-  res.cookies.set('hwasi_gid', generatedId, {
-    httpOnly: true,
-    secure: Boolean(isHttps),
-    sameSite: 'lax',
-    maxAge: 60 * 60 * 24 * 30,
-    path: '/',
-  });
+  if (!existingGid && guestCookieId) {
+    res.cookies.set('hwasi_gid', guestCookieId, {
+      httpOnly: true,
+      secure: Boolean(isHttps),
+      sameSite: 'lax',
+      maxAge: 60 * 60 * 24 * 30,
+      path: '/',
+    });
+  }
+  if (setVgate) {
+    res.cookies.set('fz_vgate', '1', {
+      httpOnly: true,
+      secure: Boolean(isHttps),
+      sameSite: 'lax',
+      maxAge: 900,
+      path: '/api/v',
+    });
+  }
   return res;
 }
 
@@ -89,7 +99,8 @@ export async function POST(req) {
   if (session && ['admin', 'advisor'].includes(session.role)) {
     const cdnInfo = await getVideoCdn(videoId);
     const token = await signVideoId(videoId, cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
-    return NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, token }));
+    const res = NextResponse.json(await encryptPayload({ allowed: true, isPremium: true, token }));
+    return attachPlayCookies(res, req, 'skip', null, true);
   }
 
   // 2. Active Premium Subscriber — unlimited access
@@ -100,13 +111,14 @@ export async function POST(req) {
       const token = await signVideoId(videoId, cdnInfo?.cdnId, cdnInfo?.cdnVideoId);
       recordVideoView(videoId).catch(() => {});
       recordDailyVisitor(ip, ua).catch(() => {});
-      return NextResponse.json(await encryptPayload({
+      const res = NextResponse.json(await encryptPayload({
         allowed: true,
         isPremium: true,
         plan: sub.plan,
         expiresAt: sub.expiresAt,
         token,
       }));
+      return attachPlayCookies(res, req, 'skip', null, true);
     }
   }
 
@@ -119,7 +131,7 @@ export async function POST(req) {
       isGuest: !session,
       msg: '💎 Exclusive VIP Video. Upgrade to Premium to unlock instantly!',
     }));
-    return attachGuestCookie(res, req, existingGid, guestCookieId);
+    return attachPlayCookies(res, req, existingGid, guestCookieId, false);
   }
 
   // 4. Server-side Limit Check:
@@ -138,7 +150,7 @@ export async function POST(req) {
       ...limitResult,
       isPremium: false,
     }));
-    return attachGuestCookie(res, req, existingGid, guestCookieId);
+    return attachPlayCookies(res, req, existingGid, guestCookieId, false);
   }
 
   // Short-lived signed URL token ONLY issued AFTER limit check succeeds
@@ -156,7 +168,7 @@ export async function POST(req) {
     isPremium: false,
     token,
   }), { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
-  return attachGuestCookie(res, req, existingGid, guestCookieId);
+  return attachPlayCookies(res, req, existingGid, guestCookieId, true);
 }
 
 export async function GET(req) {
@@ -197,5 +209,5 @@ export async function GET(req) {
     isPremium: false,
     ...windowStatus,
   }), { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
-  return attachGuestCookie(res, req, existingGid, guestCookieId);
+  return attachPlayCookies(res, req, existingGid, guestCookieId, false);
 }

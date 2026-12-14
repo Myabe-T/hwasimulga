@@ -2,40 +2,70 @@ export const runtime = 'edge';
 
 import { NextResponse } from 'next/server';
 import { verifyVideoToken } from '@/lib/sign';
+import { getSession } from '@/lib/auth';
+import { getPremium } from '@/lib/redis';
 
-// CDN base URL lookup by cdnId
 const CDN_BASES = {
-  desimms:  'https://cdn.desimms.com.co',
-  hindibf:  'https://cdn.hindibf.com.co',
+  desimms: 'https://cdn.desimms.com.co',
+  hindibf: 'https://cdn.hindibf.com.co',
 };
 const DEFAULT_CDN = CDN_BASES.desimms;
 
+function isAllowedReferer(referer) {
+  if (!referer) return false;
+  try {
+    const h = new URL(referer).hostname.toLowerCase();
+    return h === 'fapzora.com' || h.endsWith('.fapzora.com') || h === 'localhost' || h === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * GET /api/v/[token]
- *
- * Verifies the signed JWT token, then issues a 302 redirect to the CDN.
- *
- * WHY REDIRECT (not stream):
- * Streaming video through Cloudflare Workers violates their ToS (Section 2.8)
- * and will cause account suspension, just like Vercel did.
- * The 302 redirect sends ZERO bytes through Cloudflare — it goes straight from
- * the browser to the CDN, which is perfectly fine and fast.
- *
- * CDN URL PROTECTION:
- * The CDN should be configured with Referer-based access control so that
- * cdn.desimms.com.co URLs only work when accessed from DesiHawas.pages.dev.
- * Direct access (like pasting the URL in a new tab) would then return 403.
- *
- * ?dl=1 → triggers browser download via Content-Disposition header
+ * Strict anti-IDM & anti-hotlink playback gate:
+ * - Blocks HEAD probes (IDM size probes)
+ * - Blocks downloader User-Agents
+ * - For browser UAs during playback, requires `Sec-Fetch-Dest: video` + same-site Referer + `fz_vgate` cookie
+ * - `?dl=1` requires authenticated Premium / Admin / Advisor session
  */
 export async function GET(req, { params }) {
-  // Block automated download managers and scrapers (IDM, Wget, curl, etc.)
   const userAgent = req.headers.get('user-agent') || '';
-  if (/idm|internet\s*download\s*manager|idman|download\s*accelerator|wget|curl|python-requests|aria2/i.test(userAgent)) {
+  if (/idm|internet\s*download\s*manager|idman|download\s*accelerator|wget|curl|python-requests|aria2|1dm|adm|fdm|flashget|jdownloader/i.test(userAgent)) {
     return new NextResponse('Access Denied: External download managers are blocked on FapZora.', {
       status: 403,
       headers: { 'Content-Type': 'text/plain' },
     });
+  }
+
+  const isDownload = new URL(req.url).searchParams.get('dl') === '1';
+
+  if (isDownload) {
+    const session = await getSession().catch(() => null);
+    if (!session) return new NextResponse('Unauthorized download', { status: 401 });
+    if (!['admin', 'advisor'].includes(session.role)) {
+      const sub = await getPremium(session.sub).catch(() => null);
+      if (!sub) return new NextResponse('VIP required for downloads', { status: 403 });
+    }
+  } else {
+    // External downloader apps spoof Chrome/Firefox UA but lack Sec-Fetch-Dest: video and/or fz_vgate cookie
+    const secDest = (req.headers.get('sec-fetch-dest') || '').toLowerCase();
+    const isModernBrowserUa = /(chrome|crios|edg|firefox|opr)\//i.test(userAgent);
+    if (isModernBrowserUa && secDest !== 'video') {
+      return new NextResponse('Forbidden: Playback allowed inside FapZora video player only.', {
+        status: 403,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    }
+    if (secDest && secDest !== 'video') {
+      return new NextResponse('Forbidden: Invalid fetch destination.', { status: 403 });
+    }
+
+    const referer = req.headers.get('referer') || '';
+    const vgateCookie = req.cookies.get('fz_vgate')?.value;
+    if (!isAllowedReferer(referer) && vgateCookie !== '1') {
+      return new NextResponse('Forbidden: Direct video access blocked.', { status: 403 });
+    }
   }
 
   const { token } = await params;
@@ -49,13 +79,18 @@ export async function GET(req, { params }) {
 
   const { id, cdn, cid } = result;
   const cdnBase = (cdn && CDN_BASES[cdn]) ? CDN_BASES[cdn] : DEFAULT_CDN;
-  // cid = actual video ID on that CDN (may differ from system gallery ID)
   const cdnVideoId = cid || id;
   const cdnUrl = `${cdnBase}/${cdnVideoId}.mp4`;
-  const isDownload = new URL(req.url).searchParams.get('dl') === '1';
 
-  // Both downloads and playback issue a clean 302 redirect directly to the external CDN.
-  // This sends ZERO bytes through Cloudflare Workers (avoiding edge runtime timeouts,
-  // 502/524 errors, and Cloudflare ToS bandwidth restrictions).
-  return NextResponse.redirect(cdnUrl, 302);
+  return NextResponse.redirect(cdnUrl, {
+    status: 302,
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'X-Robots-Tag': 'noindex, nofollow',
+    },
+  });
+}
+
+export async function HEAD() {
+  return new NextResponse('Forbidden', { status: 403 });
 }

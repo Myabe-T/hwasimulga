@@ -846,10 +846,10 @@ export default function WatchPage() {
             </div>
           </div>
 
-          {/* ── Top Banner Above Video Player (Non-VIP Only) ── */}
-          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId) && (
+          {/* ── Top Banner Above Video Player (Desktop Non-VIP Only — removed on mobile to eliminate lag) ── */}
+          {!isMobileAdViewport && adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId) && (
             <ExoClickZone
-              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerTopZoneId || adsConfig.webBannerTopZoneId) : (adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId)}
+              zoneSpec={adsConfig.webBannerTopZoneId || adsConfig.mobileBannerTopZoneId}
               defaultSuffix="2"
               classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
               label="Sponsored"
@@ -1060,15 +1060,16 @@ export default function WatchPage() {
                 <span className="btn-txt">Report</span>
               </button>
 
-              <button
-                type="button"
-                className="action-btn download-highlight"
-                onClick={handleDownload}
-              >
-                <span className="btn-icon">⬇</span>
-                <span className="btn-txt">Download</span>
-                {!viewInfo?.isPremium && <span className="crown-mini">👑</span>}
-              </button>
+              {(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (
+                <button
+                  type="button"
+                  className="action-btn download-highlight"
+                  onClick={handleDownload}
+                >
+                  <span className="btn-icon">⬇</span>
+                  <span className="btn-txt">Download</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1119,10 +1120,10 @@ export default function WatchPage() {
             )}
           </section>
 
-          {/* ── Banner Near Comments (Non-VIP Only) ── */}
-          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId) && (
+          {/* ── Banner Near Comments (Desktop Non-VIP Only — mobile keeps only Pause + Side Banner + Pre-Roll + Popunder) ── */}
+          {!isMobileAdViewport && adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId) && (
             <ExoClickZone
-              zoneSpec={isMobileAdViewport ? (adsConfig.mobileBannerBottomZoneId || adsConfig.webBannerBottomZoneId) : (adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId)}
+              zoneSpec={adsConfig.webBannerBottomZoneId || adsConfig.mobileBannerBottomZoneId}
               defaultSuffix="2"
               classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
               label="Sponsored"

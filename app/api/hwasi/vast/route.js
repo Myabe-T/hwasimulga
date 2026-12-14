@@ -89,7 +89,7 @@ export async function GET(req) {
           'Accept': 'application/xml, text/xml, */*',
           'Referer': 'https://fapzora.com/',
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(6000),
       });
       if (!res.ok) {
         return NextResponse.json({ ok: false, noFill: true }, { status: 200 });

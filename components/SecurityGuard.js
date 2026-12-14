@@ -94,14 +94,15 @@ export default function SecurityGuard() {
       }
     };
 
-    const interval = setInterval(checkDevTools, 800);
-    window.addEventListener('resize', checkDevTools);
+    const isTouch = isTouchViewport();
+    const interval = isTouch ? null : setInterval(checkDevTools, 1500);
+    if (!isTouch) window.addEventListener('resize', checkDevTools);
 
     return () => {
       document.removeEventListener('contextmenu', handleContextMenu, true);
       document.removeEventListener('keydown', handleKeyDown, true);
-      clearInterval(interval);
-      window.removeEventListener('resize', checkDevTools);
+      if (interval) clearInterval(interval);
+      if (!isTouch) window.removeEventListener('resize', checkDevTools);
     };
   }, []);
 

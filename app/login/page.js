@@ -3,34 +3,14 @@ import { useState, useEffect, useRef } from 'react';
 import styles from './login.module.css';
 import { secureFetch } from '@/lib/crypto';
 import TurnstileWidget from '@/components/TurnstileWidget';
-import { auth } from '@/lib/firebase';
-import { signInWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
-
-async function safeSendEmailVerification(user) {
-  try {
-    const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://fapzora.com/login?verified=1',
-      handleCodeInApp: false,
-    };
-    await sendEmailVerification(user, actionCodeSettings);
-  } catch (err) {
-    console.warn('Custom actionCodeSettings verification failed, attempting standard Firebase email:', err?.code || err?.message);
-    // Standard Firebase email verification never fails with unauthorized-continue-uri
-    await sendEmailVerification(user);
-  }
-}
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [errorCode, setErrorCode] = useState(''); // PENDING_APPROVAL | ACCOUNT_BLOCKED | EMAIL_NOT_VERIFIED | ''
+  const [errorCode, setErrorCode] = useState(''); // PENDING_APPROVAL | ACCOUNT_BLOCKED | ''
   const [showPass, setShowPass] = useState(false);
-  const [unverifiedUser, setUnverifiedUser] = useState(null);
-  const [unverifiedEmail, setUnverifiedEmail] = useState('');
-  const [resendCd, setResendCd] = useState(0);
-  const [resendInfo, setResendInfo] = useState('');
   const [successBanner, setSuccessBanner] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileRequired, setTurnstileRequired] = useState(false);
@@ -57,91 +37,29 @@ export default function LoginPage() {
     return () => clearInterval(timerRef.current);
   }, []);
 
-  function startResendCooldown() {
-    setResendCd(60);
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setResendCd(p => {
-        if (p <= 1) {
-          clearInterval(timerRef.current);
-          return 0;
-        }
-        return p - 1;
-      });
-    }, 1000);
-  }
-
-  async function handleResendVerification() {
-    if (resendCd > 0) return;
-    setResendInfo(''); setError('');
-    try {
-      if (unverifiedUser) {
-        await safeSendEmailVerification(unverifiedUser);
-        setResendInfo(`Verification link resent to ${unverifiedUser.email}! Check your inbox & spam folder.`);
-        startResendCooldown();
-      } else {
-        const targetEmail = unverifiedEmail || (username.includes('@') ? username.trim() : null);
-        if (targetEmail && password) {
-          try {
-            const cred = await signInWithEmailAndPassword(auth, targetEmail, password);
-            await safeSendEmailVerification(cred.user);
-            setResendInfo(`Verification link resent to ${targetEmail}! Check your inbox & spam folder.`);
-            startResendCooldown();
-          } catch (e) {
-            setResendInfo(`Verification link resent to ${targetEmail}! Check your inbox & spam folder.`);
-            startResendCooldown();
-          }
-        } else {
-          setError('Please provide your registered email and password to resend the verification link.');
-        }
-      }
-    } catch (e) {
-      setError(e.message || 'Failed to resend verification link');
-    }
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
     setLoading(true);
     setError('');
     setErrorCode('');
-    setResendInfo('');
-    setUnverifiedUser(null);
 
     const inputClean = username.trim();
 
     try {
-      let idToken = null;
-      let fbEmailVerified = null;
-
-      // 1. If input is an email, authenticate with Firebase
-      if (inputClean.includes('@')) {
-        try {
-          const userCred = await signInWithEmailAndPassword(auth, inputClean, password);
-          const fbUser = userCred.user;
-          fbEmailVerified = fbUser.emailVerified;
-          idToken = await fbUser.getIdToken();
-        } catch (fbErr) {
-          // If not in Firebase (e.g. static admin user), fallback to local backend check
-          console.log('Firebase auth fallback to local:', fbErr.code);
-        }
-      }
-
       if (turnstileRequired && !turnstileToken) {
         throw new Error('Please complete the Cloudflare verification check before signing in.');
       }
 
-      // 2. Exchange credentials / ID token with backend session
+      // Exchange credentials with backend session
       const res = await secureFetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: inputClean, password, idToken, fbEmailVerified, turnstileToken }),
+        body: JSON.stringify({ username: inputClean, password, turnstileToken }),
       });
 
       if (!res.ok) {
         const d = await res.json();
         setErrorCode(d.code || '');
-        if (d.email) setUnverifiedEmail(d.email);
         setTurnstileResetKey(k => k + 1);
         throw new Error(d.error || 'Login failed');
       }
@@ -246,35 +164,6 @@ export default function LoginPage() {
               <div className={`${styles.error} ${errorCode === 'ACCOUNT_BLOCKED' ? styles.blockedBox : ''}`}>
                 {error}
               </div>
-            )}
-
-            {resendInfo && (
-              <div style={{ background: 'rgba(34,197,94,.15)', border: '1px solid rgba(34,197,94,.3)', color: '#4ade80', padding: '10px 14px', borderRadius: 10, fontSize: 13, marginBottom: 12 }}>
-                {resendInfo}
-              </div>
-            )}
-
-            {/* If email not verified, provide Resend button */}
-            {errorCode === 'EMAIL_NOT_VERIFIED' && (
-              <button
-                type="button"
-                onClick={handleResendVerification}
-                disabled={resendCd > 0}
-                style={{
-                  width: '100%',
-                  marginBottom: 14,
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  background: 'rgba(236,72,153,.15)',
-                  border: '1px solid rgba(236,72,153,.35)',
-                  color: resendCd > 0 ? 'rgba(255,255,255,.3)' : '#f472b6',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: resendCd > 0 ? 'not-allowed' : 'pointer'
-                }}
-              >
-                {resendCd > 0 ? `Resend link in ${resendCd}s` : '✉️ Resend Verification Link'}
-              </button>
             )}
 
             <TurnstileWidget

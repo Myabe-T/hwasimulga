@@ -3,7 +3,6 @@ export const runtime = 'edge';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { getUsers, saveUsers, getRegUsers, saveRegUsers, getPendingUsers, savePendingUsers, redis, KEYS } from '@/lib/redis';
-import { adminDeleteUserByEmail, adminUpdateUserPasswordByEmail } from '@/lib/firebaseAdmin';
 
 async function hashPassword(password) {
   const data = new TextEncoder().encode(password + 'hwasi_salt_2024');
@@ -51,9 +50,6 @@ export async function PUT(req, { params }) {
     if (isAdmin && body.password && body.password !== '[Encrypted]') {
       regUsers[ridx].password = body.password;
       regUsers[ridx].passwordHash = await hashPassword(body.password);
-      if (regUsers[ridx].email) {
-        await adminUpdateUserPasswordByEmail(regUsers[ridx].email, body.password).catch(() => {});
-      }
     }
     // Update any other allowed fields (displayName, username, email, role, etc.)
     const { password: _p, passwordHash: _ph, ...otherBody } = body;
@@ -123,13 +119,13 @@ export async function DELETE(req, { params }) {
   const newPending = pendingUsers.filter(u => u.id !== id && (!targetEmail || u.email?.toLowerCase() !== targetEmail) && (!targetUsername || u.username?.toLowerCase() !== targetUsername));
   if (newPending.length !== pendingUsers.length) await savePendingUsers(newPending);
 
-  // 4. Permanently remove from all associated Redis hashes and Firebase Auth
+  // 4. Permanently remove from all associated Redis hashes
   await Promise.all([
     redis.hdel(KEYS.BOOKMARKS, String(id)).catch(() => {}),
     redis.hdel(KEYS.PREMIUM, String(id)).catch(() => {}),
     targetEmail ? redis.del(`otp:rate:${targetEmail}`).catch(() => {}) : null,
     targetEmail ? redis.del(`reset:rate:${targetEmail}`).catch(() => {}) : null,
-    targetEmail ? adminDeleteUserByEmail(targetEmail).catch(() => {}) : null,
+    targetEmail ? redis.del(`hwasi:reset_otp:${targetEmail}`).catch(() => {}) : null,
   ]);
 
   return NextResponse.json({ ok: true, message: 'User permanently deleted from all database stores' });

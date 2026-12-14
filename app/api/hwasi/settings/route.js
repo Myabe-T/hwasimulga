@@ -34,6 +34,9 @@ export async function GET() {
   return NextResponse.json({
     ...payload,
     allowAnyEmailDomain: Boolean(settings?.allowAnyEmailDomain),
+    referralsEnabled: settings?.referralsEnabled === true,
+  }, {
+    headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
   });
 }
 

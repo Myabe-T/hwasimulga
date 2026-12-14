@@ -3,7 +3,6 @@ export const runtime = 'edge';
 import { SignJWT } from 'jose';
 import { NextResponse } from 'next/server';
 import { getUsers, getRegUsers, saveRegUsers, getPendingUsers, getDeviceData, getBlockReason, recordDailyLoginStreak } from '@/lib/redis';
-import { adminLookupUserByEmail, verifyFirebasePassword } from '@/lib/firebaseAdmin';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 
 const SECRET = new TextEncoder().encode(
@@ -68,28 +67,11 @@ export async function POST(req) {
 
       if (candidateIdx !== -1) {
         const candidate = regUsers[candidateIdx];
-
-        // If candidate has an email, Firebase Auth is the source of truth for passwords
-        if (candidate.email) {
-          const fbAuth = await verifyFirebasePassword(candidate.email, password);
-          if (fbAuth.ok) {
-            // Password is valid in Firebase Auth! Update Redis with this active password
-            regUsers[candidateIdx].password = password;
+        if (candidate.passwordHash === pwHash || candidate.password === password) {
+          user = candidate;
+          if (!candidate.passwordHash) {
             regUsers[candidateIdx].passwordHash = pwHash;
-            if (fbAuth.emailVerified) {
-              regUsers[candidateIdx].emailVerified = true;
-            }
             await saveRegUsers(regUsers);
-            user = regUsers[candidateIdx];
-          } else {
-            // Firebase Auth rejected this password (e.g. old password after reset)!
-            // Do NOT allow login with old password
-            user = null;
-          }
-        } else {
-          // Legacy account without email: fallback to Redis passwordHash
-          if (candidate.passwordHash === pwHash) {
-            user = candidate;
           }
         }
       }

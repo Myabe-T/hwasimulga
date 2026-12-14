@@ -3,22 +3,6 @@ import { secureFetch } from '@/lib/crypto';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { useState, useEffect, useRef } from 'react';
 import styles from '../login/login.module.css';
-import { auth } from '@/lib/firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification } from 'firebase/auth';
-
-async function safeSendEmailVerification(user) {
-  try {
-    const actionCodeSettings = {
-      url: typeof window !== 'undefined' ? `${window.location.origin}/login?verified=1` : 'https://fapzora.com/login?verified=1',
-      handleCodeInApp: false,
-    };
-    await sendEmailVerification(user, actionCodeSettings);
-  } catch (err) {
-    console.warn('Custom actionCodeSettings verification failed, attempting standard Firebase email:', err?.code || err?.message);
-    // Standard Firebase email verification never fails with unauthorized-continue-uri
-    await sendEmailVerification(user);
-  }
-}
 
 const ALLOWED_DOMAINS = [
   'gmail.com', 'yahoo.com', 'yahoo.in', 'outlook.com', 'hotmail.com',
@@ -37,9 +21,7 @@ export default function RegisterPage() {
   const [err, setErr]           = useState('');
   const [info, setInfo]         = useState('');
   const [loading, setLoading]   = useState(false);
-  const [resendCd, setResendCd] = useState(0);
   const [showPass, setShowPass] = useState(false);
-  const [createdFirebaseUser, setCreatedFirebaseUser] = useState(null);
   const [allowAnyEmail, setAllowAnyEmail] = useState(false);
   const [referralsEnabled, setReferralsEnabled] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -137,54 +119,13 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      // 1. Create or connect user in Firebase Authentication
-      let fbUser = null;
-      try {
-        const userCred = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password);
-        fbUser = userCred.user;
-        setCreatedFirebaseUser(fbUser);
-      } catch (fbErr) {
-        if (fbErr.code === 'auth/email-already-in-use') {
-          // Check if user exists in the website database
-          const chk = await fetch('/api/hwasi/check-email?email=' + encodeURIComponent(form.email.trim())).then(r => r.json()).catch(() => ({ exists: true }));
-          if (chk.exists) {
-            setErr('This email is already registered. Please sign in instead.');
-            setLoading(false);
-            return;
-          }
-          // User was deleted by admin from DB — try signing into Firebase to get fbUser
-          try {
-            const cred = await signInWithEmailAndPassword(auth, form.email.trim(), form.password);
-            fbUser = cred.user;
-            setCreatedFirebaseUser(fbUser);
-          } catch {
-            console.log('Firebase user exists with different credentials, continuing backend registration');
-          }
-        } else if (fbErr.code === 'auth/weak-password') {
-          setErr('Password is too weak. Please include letters, numbers, and symbols.');
-          setLoading(false);
-          return;
-        } else {
-          console.warn('Firebase registration notice:', fbErr.message);
-        }
-      }
-
-      // 2. Safely send Firebase verification email (resilient to custom domains or standard delivery)
-      if (fbUser) {
-        try {
-          await safeSendEmailVerification(fbUser);
-        } catch (emailErr) {
-          console.warn('Failed to send verification email on first attempt:', emailErr);
-        }
-      }
-
       if (turnstileRequired && !turnstileToken) {
         setErr('Please complete the Cloudflare verification check first.');
         setLoading(false);
         return;
       }
 
-      // 3. Register user profile in backend database (with plaintext password for Admin view)
+      // Register user profile in backend database (instant access via Redis, zero Firebase bloat)
       const rr = await secureFetch('/api/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -194,7 +135,6 @@ export default function RegisterPage() {
           password: form.password,
           displayName: form.displayName || form.username,
           referralCode: referralsEnabled ? (form.referralCode?.trim()?.toUpperCase() || '') : '',
-          firebaseUid: fbUser?.uid || null,
           emailVerified: true,
           turnstileToken,
         }),
@@ -224,30 +164,6 @@ export default function RegisterPage() {
       setErr(err.message || 'Network error. Please try again.');
     } finally {
       setLoading(false);
-    }
-  }
-
-  async function handleResendVerification() {
-    if (resendCd > 0) return;
-    setErr(''); setInfo('');
-    try {
-      let targetUser = createdFirebaseUser || auth.currentUser;
-      if (!targetUser && form.email && form.password) {
-        try {
-          const cred = await signInWithEmailAndPassword(auth, form.email.trim(), form.password);
-          targetUser = cred.user;
-          setCreatedFirebaseUser(targetUser);
-        } catch {}
-      }
-      if (!targetUser) {
-        setErr('Unable to resend email right now. Please go to the Login page and try signing in to request a new verification link.');
-        return;
-      }
-      await safeSendEmailVerification(targetUser);
-      setInfo(`Verification link resent to ${form.email}! Please check your inbox and spam folder.`);
-      startResendCooldown();
-    } catch (e) {
-      setErr(e.message || 'Failed to resend verification link.');
     }
   }
 
@@ -450,26 +366,8 @@ export default function RegisterPage() {
                     textAlign: 'center',
                   }}
                 >
-                  ✓ I Have Verified My Email → Sign In
+                  ✓ Go to Sign In
                 </a>
-
-                <button
-                  type="button"
-                  onClick={handleResendVerification}
-                  disabled={resendCd > 0}
-                  style={{
-                    background: 'rgba(255,255,255,.07)',
-                    border: '1px solid rgba(255,255,255,.15)',
-                    color: resendCd > 0 ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.8)',
-                    padding: '10px 20px',
-                    borderRadius: 10,
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: resendCd > 0 ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  {resendCd > 0 ? `Resend email in ${resendCd}s` : 'Resend Verification Email'}
-                </button>
               </div>
             </div>
           )}

@@ -23,10 +23,11 @@ const DEFAULT_ADS_CONFIG = {
   mobilePopunderZoneId: '',
   mobileInstantMsgZoneId: '',
   mobileInterstitialZoneId: '',
-  // Video Pre-Roll + Pause In-Video VAST URLs
+  // Video Pre-Roll + Pause In-Video VAST URLs + Home Push Notification Zone
   vastUrl: '',
   pauseVastUrl: '',
   vastFallbackUrl: '',
+  pushZoneId: '',
   // 2nd Ad Network (e.g. Adsterra Social Bar / TrafficStars JS URL — accepts https:// URL or <script src="...">)
   secondNetworkScriptUrl: '',
   popunderCooldownHours: 2,
@@ -130,6 +131,7 @@ export async function PUT(req) {
     vastUrl: parseHttpsUrl(body.vastUrl),
     pauseVastUrl: parseHttpsUrl(body.pauseVastUrl),
     vastFallbackUrl: parseHttpsUrl(body.vastFallbackUrl),
+    pushZoneId: parseZoneId(body.pushZoneId),
     secondNetworkScriptUrl: parseHttpsUrl(body.secondNetworkScriptUrl),
     popunderCooldownHours: Math.max(0.25, Math.min(24, Number(body.popunderCooldownHours) || 2)),
   };
