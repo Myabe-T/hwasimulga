@@ -75,13 +75,21 @@ export default function CustomVideoPlayer({
   const [vipQualityPrompt, setVipQualityPrompt] = useState(false);
   const [showPreRollNudge, setShowPreRollNudge] = useState(false);
 
-  // VAST Pre-Roll Ad states (for non-VIP viewers: guaranteed 5s ad gate while main video buffers underneath!)
+  // VAST Pre-Roll Ad states (for non-VIP viewers: 11s skip VAST video / 5s Banner gate while main video buffers underneath!)
   const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'banner_wait' | 'done'
   const [adMedia, setAdMedia] = useState(null);
-  const [adSkipLeft, setAdSkipLeft] = useState(5);
+  const [adSkipLeft, setAdSkipLeft] = useState(11);
   const [adMuted, setAdMuted] = useState(true);
+  const vastFiredRef = useRef(new Set());
   const adStateRef = useRef('done');
   useEffect(() => { adStateRef.current = adState; }, [adState]);
+
+  const fireVastEvent = useCallback((evName) => {
+    if (!evName || vastFiredRef.current.has(evName)) return;
+    vastFiredRef.current.add(evName);
+    const urls = adMedia?.trackingEvents?.[evName] || [];
+    urls.forEach((u) => fetch(u, { mode: 'no-cors' }).catch(() => {}));
+  }, [adMedia]);
 
   // In-Video Pause Banner Ad state (triggered on pause for non-VIP viewers)
   const [pauseAdOpen, setPauseAdOpen] = useState(false);
@@ -168,9 +176,10 @@ export default function CustomVideoPlayer({
       return;
     }
     let cancelled = false;
+    vastFiredRef.current = new Set();
     setAdState('loading');
     setAdMedia(null);
-    setAdSkipLeft(5);
+    setAdSkipLeft(11);
 
     const tryVast = async (tagUrl) => {
       const d = await fetchVastAd(tagUrl);
@@ -187,6 +196,7 @@ export default function CustomVideoPlayer({
         if (cancelled) return;
         if (filled) {
           setAdMedia(filled);
+          setAdSkipLeft(Math.max(5, Math.min(11, Number(filled.skipSeconds) || 11)));
           setAdState('playing');
           (filled.impressions || (filled.impression ? [filled.impression] : [])).forEach((u) => {
             fetch(u, { mode: 'no-cors' }).catch(() => {});
@@ -674,7 +684,19 @@ export default function CustomVideoPlayer({
             playsInline
             webkit-playsinline="true"
             onCanPlay={(e) => { try { e.currentTarget.play().catch(() => {}); } catch {} }}
-            onEnded={finishAd}
+            onPlay={() => fireVastEvent('start')}
+            onTimeUpdate={(e) => {
+              const vid = e.currentTarget;
+              if (!vid.duration || vid.duration <= 0) return;
+              const ratio = vid.currentTime / vid.duration;
+              if (ratio >= 0.25) fireVastEvent('firstQuartile');
+              if (ratio >= 0.50) fireVastEvent('midpoint');
+              if (ratio >= 0.75) fireVastEvent('thirdQuartile');
+            }}
+            onEnded={() => {
+              fireVastEvent('complete');
+              finishAd();
+            }}
             onError={() => {
               if (pauseBannerZoneSpec) {
                 setAdMedia(null);
@@ -736,7 +758,12 @@ export default function CustomVideoPlayer({
           <button
             type="button"
             disabled={adSkipLeft > 0}
-            onClick={() => { if (adSkipLeft === 0) finishAd(); }}
+            onClick={() => {
+              if (adSkipLeft === 0) {
+                fireVastEvent('skip');
+                finishAd();
+              }
+            }}
             style={{
               position: 'absolute', bottom: 12, right: 12, zIndex: 80,
               background: adSkipLeft > 0 ? 'rgba(0,0,0,0.86)' : 'linear-gradient(135deg,#facc15,#eab308)',

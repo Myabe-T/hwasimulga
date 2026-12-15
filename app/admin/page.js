@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { secureFetch } from '@/lib/crypto';
+import { captureSpriteSheetFromUrl } from '@/lib/spriteCapture';
 import DuplicateFinderTab from '@/components/DuplicateFinderTab';
 import styles from './admin.module.css';
 
@@ -181,6 +182,68 @@ export default function AdminPage() {
   const [cdnScanEnd, setCdnScanEnd] = useState('');
   const [gapReport, setGapReport] = useState({ desimms: null, hindibf: null });
   const [gapsReportLoading, setGapsReportLoading] = useState(false);
+  const [d1SpriteInfo, setD1SpriteInfo] = useState({ configured: false, count: 0, ids: [] });
+  const [d1Building, setD1Building] = useState(false);
+  const [d1Progress, setD1Progress] = useState({ done: 0, total: 0, status: '' });
+  const [d1StopReq, setD1StopReq] = useState(false);
+
+  const checkD1SpriteStatus = async () => {
+    try {
+      const d = await fetch('/api/hwasi/preview-sprites?fresh=1').then(r => r.json());
+      if (d && typeof d === 'object') setD1SpriteInfo(d);
+      return d;
+    } catch {
+      return null;
+    }
+  };
+
+  const runD1SpriteBatch = async (batchSize = 25) => {
+    if (d1Building) return;
+    const status = await checkD1SpriteStatus();
+    if (!status?.configured) {
+      flash('❌ Cloudflare D1 DB binding "DB" is not connected yet. See setup guide!', 'err');
+      return;
+    }
+    setD1Building(true);
+    setD1StopReq(false);
+    try {
+      const titlesRes = await fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} }));
+      const allKnownIds = Object.keys(titlesRes.titles || {}).map(Number).filter(Boolean).sort((a, b) => b - a);
+      const existingSet = new Set((status.ids || []).map(Number));
+      const todo = allKnownIds.filter(id => !existingSet.has(id)).slice(0, batchSize);
+      if (todo.length === 0) {
+        setD1Progress({ done: 0, total: 0, status: '✅ All catalog videos already have D1 sprites!' });
+        setD1Building(false);
+        return;
+      }
+      setD1Progress({ done: 0, total: todo.length, status: `Building ${todo.length} sprites...` });
+      let saved = 0;
+      for (let i = 0; i < todo.length; i++) {
+        const vid = todo[i];
+        try {
+          const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}`, { cols: 4, rows: 4, cellW: 240, cellH: 135 });
+          const up = await fetch(`/api/hwasi/preview-sprite/${vid}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cap),
+          });
+          if (up.ok) saved++;
+          if (cap.duration > 2) {
+            fetch('/api/hwasi/durations', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: String(vid), duration: cap.duration }),
+            }).catch(() => {});
+          }
+        } catch {}
+        setD1Progress({ done: i + 1, total: todo.length, status: `Saved ${saved}/${i + 1} D1 sprites (#${vid})` });
+      }
+      await checkD1SpriteStatus();
+      flash(`✅ Built ${saved} Zero-MP4 D1 Preview Sprites!`);
+    } finally {
+      setD1Building(false);
+    }
+  };
 
   // Resend Comeback Email Campaign state (Admin Subscriptions tab)
   const [campaignTarget, setCampaignTarget] = useState('test');
@@ -2616,6 +2679,30 @@ export default function AdminPage() {
                   </button>
                 </div>
 
+                {/* D1 Zero-MP4 Sprite Preview Builder (Beats IDM/ADM/MDM on Home!) */}
+                <div style={{ marginTop: 14, padding: '12px 14px', borderRadius: 12, background: 'rgba(6,182,212,.08)', border: '1px solid rgba(6,182,212,.28)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <strong style={{ color: '#67e8f9', fontSize: 13.5 }}>🛡️ Cloudflare D1 Zero-MP4 Preview Sprites (5 GB Free)</strong>
+                      <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
+                        Status: <strong style={{ color: d1SpriteInfo.configured ? '#4ade80' : '#fbbf24' }}>{d1SpriteInfo.configured ? `Connected ✓ (${d1SpriteInfo.count} sprites cached)` : 'Check D1 Binding'}</strong> · Stores 16-frame WebP sheets so IDM/MDM see ZERO video links on Gallery!
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={checkD1SpriteStatus}>🔍 Check D1</button>
+                      <button type="button" className="btn btn-primary btn-sm" disabled={d1Building} onClick={() => runD1SpriteBatch(25)}>
+                        {d1Building ? `⏳ ${d1Progress.done}/${d1Progress.total}` : '⚡ Build 25 Sprites'}
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={d1Building} onClick={() => runD1SpriteBatch(100)}>
+                        🚀 Build 100
+                      </button>
+                    </div>
+                  </div>
+                  {d1Progress.status && (
+                    <div style={{ fontSize: 12, color: '#a5f3fc', marginTop: 8, fontWeight: 600 }}>{d1Progress.status}</div>
+                  )}
+                </div>
+
                 {/* Visual Missing Gap Ranges Report (Click any gap to load into Scanner!) */}
                 {(gapReport.desimms || gapReport.hindibf) && (
                   <div style={{ background: 'rgba(0,0,0,.3)', border: '1px solid rgba(255,255,255,.1)', borderRadius: 10, padding: 12 }}>
@@ -4218,6 +4305,24 @@ export default function AdminPage() {
                       placeholder="eas6a97888e"
                       value={adsConfig.exoClassPrefix || 'eas6a97888e'}
                       onChange={e => setAdsConfig(c => ({ ...c, exoClassPrefix: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>🧩 Native 4×1 Recommendation Widget Zone ID</label>
+                    <input
+                      className="input"
+                      placeholder="eas6a97888e20|6136592"
+                      value={adsConfig.nativeWidgetZoneId || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, nativeWidgetZoneId: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className={styles.fieldLabel}>📲 In-Page Push Zone ID (iOS + Android + PC)</label>
+                    <input
+                      className="input"
+                      placeholder="eas6a97888e42|6136594"
+                      value={adsConfig.inPagePushZoneId || ''}
+                      onChange={e => setAdsConfig(c => ({ ...c, inPagePushZoneId: e.target.value }))}
                     />
                   </div>
                 </div>

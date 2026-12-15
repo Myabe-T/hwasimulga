@@ -88,7 +88,7 @@ export function ExoClickZone({ zoneSpec, defaultSuffix = '2', classPrefix = 'eas
           {label}
         </div>
       )}
-      <div ref={hostRef} style={{ maxWidth: '100%', overflow: 'hidden', display: 'flex', justifyContent: 'center' }} />
+      <div ref={hostRef} style={{ width: '100%', maxWidth: '100%', minHeight: 50, overflow: 'hidden', display: 'flex', justifyContent: 'center', alignItems: 'center' }} />
     </div>
   );
 }
@@ -96,6 +96,7 @@ export function ExoClickZone({ zoneSpec, defaultSuffix = '2', classPrefix = 'eas
 /**
  * Manages global ExoClick overlays on Watch Page for non-VIP users:
  * - Instant Message (Desktop / Mobile)
+ * - In-Page Push (Desktop + Mobile + iOS)
  * - Fullpage Interstitial (Desktop / Mobile separated so layouts never clash)
  * - Popunder (1x per cooldown window, supports both a.pemsrv.com popMagic/popunder1000.js and standard <ins>)
  * - Optional 2nd Ad Network script (e.g. Adsterra Social Bar)
@@ -111,6 +112,7 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
   const interstitialSpec = isMobile
     ? (adsConfig?.mobileInterstitialZoneId || '')
     : (adsConfig?.webInterstitialZoneId || '');
+  const inPagePushSpec = adsConfig?.inPagePushZoneId || '';
   const popSpec = isMobile
     ? (adsConfig?.mobilePopunderZoneId || adsConfig?.webPopunderZoneId)
     : (adsConfig?.webPopunderZoneId || adsConfig?.mobilePopunderZoneId);
@@ -200,6 +202,9 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
     <>
       {instantSpec && (
         <ExoClickZone zoneSpec={instantSpec} defaultSuffix="6" classPrefix={prefix} />
+      )}
+      {inPagePushSpec && (
+        <ExoClickZone zoneSpec={inPagePushSpec} defaultSuffix="42" classPrefix={prefix} />
       )}
       {interstitialSpec && (
         <ExoClickZone zoneSpec={interstitialSpec} defaultSuffix="35" classPrefix={prefix} />

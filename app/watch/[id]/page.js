@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { secureFetch } from '@/lib/crypto';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
 import { ExoClickZone, ExoClickGlobalOverlays, useIsMobileViewport } from '@/components/ExoClickAds';
+import SpritePreviewOverlay from '@/components/SpritePreviewOverlay';
+import { captureSpriteSheetFromUrl } from '@/lib/spriteCapture';
 import { encodeVideoId, decodeVideoId } from '@/lib/videoToken';
 import { isVideoPremiumLocked } from '@/lib/premiumLock';
 import { getLightFingerprint } from '@/lib/clientFp';
@@ -120,11 +122,29 @@ export default function WatchPage() {
   const [streakClaiming, setStreakClaiming] = useState(false);
   const [showDownloadVipModal, setShowDownloadVipModal] = useState(false);
   const [videoDurations, setVideoDurations] = useState({});
+  const [spriteIds, setSpriteIds] = useState(new Set());
+  const [d1Ready, setD1Ready] = useState(false);
   const [rewardAdOpen, setRewardAdOpen] = useState(false);
   const [rewardAdCountdown, setRewardAdCountdown] = useState(10);
   const [rewardClaiming, setRewardClaiming] = useState(false);
   const [rewardMsg, setRewardMsg] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
+
+  useEffect(() => {
+    if (!d1Ready || !rawVideoId || state !== 'playing' || !src) return;
+    if (spriteIds.has(Number(rawVideoId))) return;
+    const t = setTimeout(() => {
+      captureSpriteSheetFromUrl(`/api/hwasi/preview/${rawVideoId}`, { cols: 4, rows: 4, cellW: 240, cellH: 135 })
+        .then(cap => fetch(`/api/hwasi/preview-sprite/${rawVideoId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cap),
+        }))
+        .then(r => { if (r?.ok) setSpriteIds(p => new Set([...p, Number(rawVideoId)])); })
+        .catch(() => {});
+    }, 4500);
+    return () => clearTimeout(t);
+  }, [d1Ready, rawVideoId, state, src, spriteIds]);
 
   const reportLearnedDuration = useCallback((vid, sec) => {
     const clean = Math.round(Number(sec) || 0);
@@ -254,9 +274,14 @@ export default function WatchPage() {
           secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => ({})),
           fetch('/api/hwasi/ads').then(r => r.json()).catch(() => null),
           fetch('/api/hwasi/durations').then(r => r.json()).catch(() => ({ durations: {} })),
-        ]).then(([td, th, cd, st, ads, durRes]) => {
+          fetch('/api/hwasi/preview-sprites').then(r => r.json()).catch(() => ({ configured: false, ids: [] })),
+        ]).then(([td, th, cd, st, ads, durRes, spRes]) => {
           if (ads && typeof ads === 'object') setAdsConfig(ads);
           if (durRes?.durations) setVideoDurations(prev => ({ ...durRes.durations, ...prev }));
+          if (spRes?.configured) {
+            setD1Ready(true);
+            if (Array.isArray(spRes.ids)) setSpriteIds(new Set(spRes.ids.map(Number)));
+          }
           const titles = td.titles || {};
           setAllTitles(titles);
           const curTitle = titles[String(rawVideoId)] || '';
@@ -1370,6 +1395,18 @@ export default function WatchPage() {
             </div>
           </div>
 
+          {/* ── High-RPM Native 4x1 / 2x2 Recommendation Widget (PC & Mobile Non-VIP) ── */}
+          {adsConfig?.adsEnabled && !(viewInfo?.isPremium || user?.role === 'admin' || user?.role === 'advisor') && adsConfig.nativeWidgetZoneId && (
+            <div style={{ width: '100%', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 14, padding: '10px 12px', marginTop: 14 }}>
+              <ExoClickZone
+                zoneSpec={adsConfig.nativeWidgetZoneId}
+                defaultSuffix="20"
+                classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+                label="Recommended For You · Sponsored"
+              />
+            </div>
+          )}
+
           {/* ── 1. Related Videos Grid (Positioned directly after action bar) ── */}
           <section className="related-videos-section">
             <div className="related-head">
@@ -1387,6 +1424,7 @@ export default function WatchPage() {
                   thumbSrc={thumbSrc}
                   user={user}
                   isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
+                  hasSprite={spriteIds.has(Number(relId))}
                   durationSec={videoDurations[String(relId)]}
                   onDurationLearned={reportLearnedDuration}
                   disablePreview={!hoverPreviewEnabled}
@@ -2907,7 +2945,7 @@ function formatDurShort(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
-function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, durationSec = 0, onDurationLearned, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
+function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, hasSprite = false, durationSec = 0, onDurationLearned, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
   const isHovered = !disablePreview && activePreviewId === relId;
   const [isPlayingFrame, setIsPlayingFrame] = useState(false);
   const [previewPct, setPreviewPct] = useState(0);
@@ -2990,9 +3028,11 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, durati
   }, []);
 
   useEffect(() => {
-    if (!isHovered || disablePreview) {
-      setIsPlayingFrame(false);
-      setPreviewPct(0);
+    if (!isHovered || disablePreview || hasSprite) {
+      if (!isHovered || disablePreview) {
+        setIsPlayingFrame(false);
+        setPreviewPct(0);
+      }
       if (videoObjRef.current) {
         try {
           videoObjRef.current.pause();
@@ -3085,7 +3125,7 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, durati
         v.load();
       } catch (_) {}
     };
-  }, [isHovered, relId]);
+  }, [isHovered, hasSprite, relId]);
 
   return (
     <div
@@ -3153,7 +3193,13 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, durati
           </button>
         )}
 
-        {isHovered && !disablePreview && isTouchDevice ? (
+        {isHovered && !disablePreview && hasSprite ? (
+          <SpritePreviewOverlay
+            id={relId}
+            onReady={() => setIsPlayingFrame(true)}
+            onProgress={setPreviewPct}
+          />
+        ) : isHovered && !disablePreview && isTouchDevice ? (
           <video
             ref={touchVideoRef}
             src={`/api/hwasi/preview/${relId}`}

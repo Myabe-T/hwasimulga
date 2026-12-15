@@ -58,6 +58,29 @@ function extractAllTagUrls(xml, tag) {
   return out;
 }
 
+function extractTrackingEvents(xml, trackingEvents = {}) {
+  const events = ['start', 'firstQuartile', 'midpoint', 'thirdQuartile', 'complete', 'skip'];
+  for (const ev of events) {
+    if (!trackingEvents[ev]) trackingEvents[ev] = [];
+  }
+  const re = /<Tracking\b([^>]*)>([\s\S]*?)<\/Tracking>/gi;
+  for (const m of String(xml || '').matchAll(re)) {
+    const ev = getAttr(m[1], 'event');
+    const url = cleanCdata(m[2]);
+    if (ev && trackingEvents[ev] && /^https?:\/\//i.test(url) && !trackingEvents[ev].includes(url)) {
+      trackingEvents[ev].push(url);
+    }
+  }
+  return trackingEvents;
+}
+
+function parseSkipSeconds(xml) {
+  const m = String(xml || '').match(/skipoffset=["'](\d{2}):(\d{2}):(\d{2})["']/i);
+  if (!m) return 11;
+  const sec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  return Math.max(5, Math.min(15, sec || 11));
+}
+
 function getAttr(tagStr, attr) {
   const m = String(tagStr || '').match(new RegExp(`${attr}=["']([^"']+)["']`, 'i'));
   return m ? m[1] : '';
@@ -86,6 +109,7 @@ export async function GET(req) {
     const ua = req.headers.get('user-agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const impressions = [];
     const clickTrackings = [];
+    const trackingEvents = {};
     let currentUrl = wrapperUrl || target;
     let xml = '';
 
@@ -114,6 +138,7 @@ export async function GET(req) {
       for (const ct of extractAllTagUrls(xml, 'ClickTracking')) {
         if (!clickTrackings.includes(ct)) clickTrackings.push(ct);
       }
+      extractTrackingEvents(xml, trackingEvents);
 
       const wrapperUri = extractTagValue(xml, 'VASTAdTagURI');
       if (wrapperUri && isSafeWrapperHopUrl(wrapperUri)) {
@@ -145,10 +170,12 @@ export async function GET(req) {
         ok: true,
         kind: 'video',
         mediaUrl,
+        skipSeconds: Math.max(11, parseSkipSeconds(xml)),
         clickThrough: /^https?:\/\//i.test(clickThrough) ? clickThrough : '',
         impression: impressions[0] || '',
         impressions,
         clickTrackings,
+        trackingEvents,
       }, {
         headers: { 'Cache-Control': 'no-store' },
       });

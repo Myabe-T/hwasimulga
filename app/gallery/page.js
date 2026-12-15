@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import styles from './gallery.module.css';
 import CustomVideoPlayer from '@/components/CustomVideoPlayer';
 import { ExoClickZone } from '@/components/ExoClickAds';
+import SpritePreviewOverlay from '@/components/SpritePreviewOverlay';
 
 function SaleCountdown() {
   const calc = () => {
@@ -152,6 +153,7 @@ export default function GalleryPage() {
   const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [streakClaiming, setStreakClaiming] = useState(false);
   const [videoDurations, setVideoDurations] = useState({});
+  const [spriteIds, setSpriteIds] = useState(new Set());
   const reportLearnedDuration = useCallback((vid, sec) => {
     const clean = Math.round(Number(sec) || 0);
     if (!vid || clean < 3 || clean > 36000) return;
@@ -369,6 +371,7 @@ export default function GalleryPage() {
       fetch('/api/hwasi/plans').then(x=>x.json()).then(d=>setPlans(d.plans||null)).catch(()=>{});
       fetch('/api/hwasi/ads').then(x=>x.json()).then(a=>{ if (a && typeof a === 'object') setAdsConfig(a); }).catch(()=>{});
       fetch('/api/hwasi/durations').then(x=>x.json()).then(dr=>{ if (dr?.durations) setVideoDurations(prev => ({ ...dr.durations, ...prev })); }).catch(()=>{});
+      fetch('/api/hwasi/preview-sprites').then(x=>x.json()).then(sp=>{ if (sp?.configured && Array.isArray(sp.ids)) setSpriteIds(new Set(sp.ids.map(Number))); }).catch(()=>{});
       fetch('/api/hwasi/curated').then(x=>x.json()).then(c => {
         setCurated(c.error ? { trending:[], popular:[], instaviral:[], premium:[], fullCollection:[] } : c);
         setCuratedLoading(false);
@@ -1002,6 +1005,7 @@ export default function GalleryPage() {
                           showHash={isAdminOrAdvisor}
                           disablePreview={!hoverPreviewEnabled}
                           isPremiumVideo={isVideoPrem}
+                          hasSprite={spriteIds.has(Number(id))}
                           durationSec={videoDurations[String(id)]}
                           onDurationLearned={reportLearnedDuration}
                           onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -1424,6 +1428,7 @@ export default function GalleryPage() {
                         showHash={isAdminOrAdvisor}
                         disablePreview={!hoverPreviewEnabled}
                         isPremiumVideo={isVideoPrem}
+                        hasSprite={spriteIds.has(Number(id))}
                         durationSec={videoDurations[String(id)]}
                         onDurationLearned={reportLearnedDuration}
                         onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -1488,6 +1493,7 @@ export default function GalleryPage() {
                       isAdmin={isAdminOrAdvisor} showHash={isAdminOrAdvisor}
                       disablePreview={!hoverPreviewEnabled}
                       isPremiumVideo={isVideoPrem}
+                      hasSprite={spriteIds.has(Number(id))}
                       durationSec={videoDurations[String(id)]}
                       onDurationLearned={reportLearnedDuration}
                       onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -2116,6 +2122,13 @@ export default function GalleryPage() {
         <ExoClickZone
           zoneSpec={adsConfig.pushZoneId}
           defaultSuffix="29"
+          classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
+        />
+      )}
+      {adsConfig?.adsEnabled && adsConfig?.inPagePushZoneId && !isPrem && !isPrivileged && (
+        <ExoClickZone
+          zoneSpec={adsConfig.inPagePushZoneId}
+          defaultSuffix="42"
           classPrefix={adsConfig.exoClassPrefix || 'eas6a97888e'}
         />
       )}
@@ -2977,7 +2990,7 @@ function formatDurGallery(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
-function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, durationSec = 0, onDurationLearned, disablePreview, activePreviewId, setActivePreviewId }) {
+function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, hasSprite = false, durationSec = 0, onDurationLearned, disablePreview, activePreviewId, setActivePreviewId }) {
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState(false);
   const [showCurateMenu, setShowCurateMenu] = useState(false);
@@ -3059,9 +3072,11 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
   const [previewPct, setPreviewPct] = useState(0);
 
   useEffect(() => {
-    if (!isHovered || disablePreview) {
-      setIsPlayingFrame(false);
-      setPreviewPct(0);
+    if (!isHovered || disablePreview || hasSprite) {
+      if (!isHovered || disablePreview) {
+        setIsPlayingFrame(false);
+        setPreviewPct(0);
+      }
       if (videoObjRef.current) {
         try {
           videoObjRef.current.pause();
@@ -3153,7 +3168,7 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
         v.load();
       } catch (_) {}
     };
-  }, [isHovered, disablePreview, id]);
+  }, [isHovered, disablePreview, hasSprite, id]);
 
   const quality = videoQuality(id);
   const qColor = qualityColor(quality);
@@ -3244,8 +3259,14 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
             </div>
           )}
 
-          {/* Preview: native hardware video on touch/mobile, canvas on desktop to block IDM */}
-          {isHovered && !disablePreview && isTouchDevice ? (
+          {/* Preview: D1 Zero-MP4 Sprite on Gallery -> IDM/ADM/MDM find ZERO video links! Falls back cleanly if not captured yet */}
+          {isHovered && !disablePreview && hasSprite ? (
+            <SpritePreviewOverlay
+              id={id}
+              onReady={() => setIsPlayingFrame(true)}
+              onProgress={setPreviewPct}
+            />
+          ) : isHovered && !disablePreview && isTouchDevice ? (
             <video
               ref={touchVideoRef}
               src={getPreviewCdnUrl(id)}

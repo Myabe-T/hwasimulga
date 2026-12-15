@@ -10,12 +10,12 @@ const DEFAULT_ADS_CONFIG = {
   adsEnabled: false,
   exoClassPrefix: 'eas6a97888e',
   // Desktop zones
-  webBannerTopZoneId: '',
-  webBannerSideZoneId: '',
-  webBannerBottomZoneId: '',
-  webPopunderZoneId: '',
-  webInstantMsgZoneId: '',
-  webInterstitialZoneId: '',
+  webBannerTopZoneId: 'eas6a97888e2|6136590',
+  webBannerSideZoneId: 'eas6a97888e2|6135224',
+  webBannerBottomZoneId: 'eas6a97888e2|6136590',
+  webPopunderZoneId: 'pemsrv|pop|6135226',
+  webInstantMsgZoneId: 'eas6a97888e6|6135228',
+  webInterstitialZoneId: 'pemsrv|eas6a97888e35|6135230',
   // Mobile synced zones
   mobileBannerTopZoneId: '',
   mobileBannerSideZoneId: 'eas6a97888e10|6135352',
@@ -23,11 +23,13 @@ const DEFAULT_ADS_CONFIG = {
   mobilePopunderZoneId: 'pemsrv|pop|6135362',
   mobileInstantMsgZoneId: 'eas6a97888e14|6135364',
   mobileInterstitialZoneId: 'pemsrv|eas6a97888e33|6135366',
-  // Video Pre-Roll + Pause In-Video VAST URLs + Home Push Notification Zone
+  // Native Recommendation Widget + In-Page Push (All Devices) + VAST Pre-Roll + Pause + Push
+  nativeWidgetZoneId: 'eas6a97888e20|6136592',
+  inPagePushZoneId: 'eas6a97888e42|6136594',
   vastUrl: '',
   pauseVastUrl: '',
   vastFallbackUrl: '',
-  pushZoneId: '',
+  pushZoneId: 'eas6a97888e29|6135250',
   // 2nd Ad Network (e.g. Adsterra Social Bar / TrafficStars JS URL — accepts https:// URL or <script src="...">)
   secondNetworkScriptUrl: '',
   popunderCooldownHours: 2,
@@ -128,6 +130,8 @@ export async function PUT(req) {
     mobilePopunderZoneId: parseZoneId(body.mobilePopunderZoneId),
     mobileInstantMsgZoneId: parseZoneId(body.mobileInstantMsgZoneId),
     mobileInterstitialZoneId: parseZoneId(body.mobileInterstitialZoneId),
+    nativeWidgetZoneId: parseZoneId(body.nativeWidgetZoneId),
+    inPagePushZoneId: parseZoneId(body.inPagePushZoneId),
     vastUrl: parseHttpsUrl(body.vastUrl),
     pauseVastUrl: parseHttpsUrl(body.pauseVastUrl),
     vastFallbackUrl: parseHttpsUrl(body.vastFallbackUrl),
