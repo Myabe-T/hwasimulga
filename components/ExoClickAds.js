@@ -150,47 +150,24 @@ export function ExoClickGlobalOverlays({ adsConfig, isPremium, popunderArmed = f
     }
   }, [adsConfig?.adsEnabled, adsConfig?.popunderCooldownHours, isPremium, popSpec, popunderArmed]);
 
-  // Inject ExoClick popunder1000.js when pemsrv/magsrv pop mode is armed
-  useEffect(() => {
-    if (!popAllowed || !parsedPop || parsedPop.mode !== 'pop') return;
-    const adsHost = parsedPop.host === 'pemsrv' ? 'a.pemsrv.com' : 'a.magsrv.com';
-    const synHost = parsedPop.host === 'pemsrv' ? 's.pemsrv.com' : 's.magsrv.com';
-    const freqMin = Math.max(30, Math.round((Number(adsConfig?.popunderCooldownHours) || 2) * 60));
-
-    if (!document.getElementById('popmagicldr')) {
-      const sc = document.createElement('script');
-      sc.id = 'popmagicldr';
-      sc.type = 'application/javascript';
-      sc.async = true;
-      sc.src = `https://${adsHost}/popunder1000.js`;
-      sc.setAttribute('data-msg-idzone', parsedPop.zoneId);
-      sc.setAttribute('data-msg-frequency_period', String(freqMin));
-      sc.setAttribute('data-msg-frequency_count', '1');
-      sc.setAttribute('data-msg-trigger_method', '1');
-      sc.setAttribute('data-msg-new_tab', 'true');
-      sc.setAttribute('data-msg-capping_enabled', 'true');
-      sc.setAttribute('data-msg-chrome_enabled', 'true');
-      sc.setAttribute('data-msg-syndication_host', synHost);
-      document.body.appendChild(sc);
-    }
-  }, [popAllowed, parsedPop?.host, parsedPop?.mode, parsedPop?.zoneId, adsConfig?.popunderCooldownHours]);
-
-  // Mark popunder consumed on first click after arming (and fallback open direct ExoClick pop URL if hosted popunder1000.js didn't fire)
+  // Open ExoClick ad cleanly in a NEW tab without hijacking/navigating the current video tab
   useEffect(() => {
     if (!popAllowed || !parsedPop) return;
     const handleFirstClick = () => {
       try {
         localStorage.setItem('fz_last_pop_ts', String(Date.now()));
       } catch {}
-      if (parsedPop.mode === 'pop' && typeof window.msgJsPop101 === 'undefined') {
+      if (parsedPop.mode === 'pop') {
         const synHost = parsedPop.host === 'pemsrv' ? 's.pemsrv.com' : 's.magsrv.com';
         const popUrl = `https://${synHost}/v1/link.php?idzone=${encodeURIComponent(parsedPop.zoneId)}&type=8&p=${encodeURIComponent(window.location.href)}&cb=${Math.floor(1e9 * Math.random())}`;
-        try { window.open(popUrl, '_blank', 'noopener'); } catch {}
+        try {
+          window.open(popUrl, '_blank', 'noopener,noreferrer');
+        } catch {}
       }
       setTimeout(() => {
         setPopAllowed(false);
         onPopunderConsumed?.();
-      }, 400);
+      }, 300);
     };
     window.addEventListener('click', handleFirstClick, { once: true, capture: true });
     return () => window.removeEventListener('click', handleFirstClick, { capture: true });

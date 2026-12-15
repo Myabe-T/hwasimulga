@@ -76,9 +76,9 @@ function extractTrackingEvents(xml, trackingEvents = {}) {
 
 function parseSkipSeconds(xml) {
   const m = String(xml || '').match(/skipoffset=["'](\d{2}):(\d{2}):(\d{2})["']/i);
-  if (!m) return 11;
+  if (!m) return 8;
   const sec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
-  return Math.max(5, Math.min(15, sec || 11));
+  return Math.max(5, Math.min(8, sec || 8));
 }
 
 function getAttr(tagStr, attr) {
@@ -170,7 +170,7 @@ export async function GET(req) {
         ok: true,
         kind: 'video',
         mediaUrl,
-        skipSeconds: Math.max(11, parseSkipSeconds(xml)),
+        skipSeconds: 8,
         clickThrough: /^https?:\/\//i.test(clickThrough) ? clickThrough : '',
         impression: impressions[0] || '',
         impressions,

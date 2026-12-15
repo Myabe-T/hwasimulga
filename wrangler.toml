@@ -3,8 +3,7 @@ compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = ".vercel/output/static"
 
-# Cloudflare D1 Binding (5 GB Free, No Card Required) — bind 'DB' in Cloudflare Pages Dashboard -> Settings -> Functions -> D1 database bindings
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "fapzora-previews"
-# database_id = "<YOUR_D1_DATABASE_ID>"
+[[d1_databases]]
+binding = "DB"
+database_name = "fapzora-previews"
+database_id = "c97cf13a-3e18-42aa-a2da-d2baef92260f"

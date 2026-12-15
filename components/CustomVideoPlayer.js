@@ -75,10 +75,10 @@ export default function CustomVideoPlayer({
   const [vipQualityPrompt, setVipQualityPrompt] = useState(false);
   const [showPreRollNudge, setShowPreRollNudge] = useState(false);
 
-  // VAST Pre-Roll Ad states (for non-VIP viewers: 11s skip VAST video / 5s Banner gate while main video buffers underneath!)
+  // VAST Pre-Roll Ad states (for non-VIP viewers: 8s skip VAST video / 5s Banner gate while main video buffers underneath!)
   const [adState, setAdState] = useState('done'); // 'loading' | 'playing' | 'banner_wait' | 'done'
   const [adMedia, setAdMedia] = useState(null);
-  const [adSkipLeft, setAdSkipLeft] = useState(11);
+  const [adSkipLeft, setAdSkipLeft] = useState(8);
   const [adMuted, setAdMuted] = useState(true);
   const vastFiredRef = useRef(new Set());
   const adStateRef = useRef('done');
@@ -179,7 +179,7 @@ export default function CustomVideoPlayer({
     vastFiredRef.current = new Set();
     setAdState('loading');
     setAdMedia(null);
-    setAdSkipLeft(11);
+    setAdSkipLeft(8);
 
     const tryVast = async (tagUrl) => {
       const d = await fetchVastAd(tagUrl);
@@ -196,7 +196,7 @@ export default function CustomVideoPlayer({
         if (cancelled) return;
         if (filled) {
           setAdMedia(filled);
-          setAdSkipLeft(Math.max(5, Math.min(11, Number(filled.skipSeconds) || 11)));
+          setAdSkipLeft(Math.max(5, Math.min(8, Number(filled.skipSeconds) || 8)));
           setAdState('playing');
           (filled.impressions || (filled.impression ? [filled.impression] : [])).forEach((u) => {
             fetch(u, { mode: 'no-cors' }).catch(() => {});
