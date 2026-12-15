@@ -154,6 +154,7 @@ export default function GalleryPage() {
   const [streakClaiming, setStreakClaiming] = useState(false);
   const [videoDurations, setVideoDurations] = useState({});
   const [spriteIds, setSpriteIds] = useState(new Set());
+  const [hdSpriteIds, setHdSpriteIds] = useState(new Set());
   const reportLearnedDuration = useCallback((vid, sec) => {
     const clean = Math.round(Number(sec) || 0);
     if (!vid || clean < 3 || clean > 36000) return;
@@ -371,7 +372,10 @@ export default function GalleryPage() {
       fetch('/api/hwasi/plans').then(x=>x.json()).then(d=>setPlans(d.plans||null)).catch(()=>{});
       fetch('/api/hwasi/ads').then(x=>x.json()).then(a=>{ if (a && typeof a === 'object') setAdsConfig(a); }).catch(()=>{});
       fetch('/api/hwasi/durations').then(x=>x.json()).then(dr=>{ if (dr?.durations) setVideoDurations(prev => ({ ...dr.durations, ...prev })); }).catch(()=>{});
-      fetch('/api/hwasi/preview-sprites').then(x=>x.json()).then(sp=>{ if (sp?.configured && Array.isArray(sp.ids)) setSpriteIds(new Set(sp.ids.map(Number))); }).catch(()=>{});
+      fetch('/api/hwasi/preview-sprites').then(x=>x.json()).then(sp=>{
+        if (sp?.configured && Array.isArray(sp.ids)) setSpriteIds(new Set(sp.ids.map(Number)));
+        if (sp?.configured && Array.isArray(sp.hdIds)) setHdSpriteIds(new Set(sp.hdIds.map(Number)));
+      }).catch(()=>{});
       fetch('/api/hwasi/curated').then(x=>x.json()).then(c => {
         setCurated(c.error ? { trending:[], popular:[], instaviral:[], premium:[], fullCollection:[] } : c);
         setCuratedLoading(false);
@@ -1006,6 +1010,7 @@ export default function GalleryPage() {
                           disablePreview={!hoverPreviewEnabled}
                           isPremiumVideo={isVideoPrem}
                           hasSprite={spriteIds.has(Number(id))}
+                          isHdSprite={hdSpriteIds.has(Number(id))}
                           durationSec={videoDurations[String(id)]}
                           onDurationLearned={reportLearnedDuration}
                           onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -1429,6 +1434,7 @@ export default function GalleryPage() {
                         disablePreview={!hoverPreviewEnabled}
                         isPremiumVideo={isVideoPrem}
                         hasSprite={spriteIds.has(Number(id))}
+                        isHdSprite={hdSpriteIds.has(Number(id))}
                         durationSec={videoDurations[String(id)]}
                         onDurationLearned={reportLearnedDuration}
                         onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -1494,6 +1500,7 @@ export default function GalleryPage() {
                       disablePreview={!hoverPreviewEnabled}
                       isPremiumVideo={isVideoPrem}
                       hasSprite={spriteIds.has(Number(id))}
+                      isHdSprite={hdSpriteIds.has(Number(id))}
                       durationSec={videoDurations[String(id)]}
                       onDurationLearned={reportLearnedDuration}
                       onTogglePremium={isAdminOrAdvisor ? () => handleTogglePremium(id) : null}
@@ -2990,7 +2997,7 @@ function formatDurGallery(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
-function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, hasSprite = false, durationSec = 0, onDurationLearned, disablePreview, activePreviewId, setActivePreviewId }) {
+function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash, onPlay, onDownload, onBookmark, onReport, onDelete, onCurate, onTogglePremium, isPremiumVideo, hasSprite = false, isHdSprite = false, durationSec = 0, onDurationLearned, disablePreview, activePreviewId, setActivePreviewId }) {
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState(false);
   const [showCurateMenu, setShowCurateMenu] = useState(false);
@@ -3263,6 +3270,7 @@ function VideoCard({ id, index, title, hasThumb, isBookmarked, isAdmin, showHash
           {isHovered && !disablePreview && hasSprite ? (
             <SpritePreviewOverlay
               id={id}
+              hd={isHdSprite}
               onReady={() => setIsPlayingFrame(true)}
               onProgress={setPreviewPct}
             />

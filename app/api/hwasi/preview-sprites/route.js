@@ -21,6 +21,8 @@ export async function GET(req) {
       configured: Boolean(res?.configured),
       count: Array.isArray(res?.ids) ? res.ids.length : 0,
       ids: Array.isArray(res?.ids) ? res.ids : [],
+      hdCount: Array.isArray(res?.hdIds) ? res.hdIds.length : 0,
+      hdIds: Array.isArray(res?.hdIds) ? res.hdIds : [],
     };
     cachedList = out;
     cachedExp = now + 30000;

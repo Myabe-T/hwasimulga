@@ -4,48 +4,65 @@ import { useEffect, useState } from 'react';
 
 /**
  * Pure zero-MP4, zero-<video> sprite sheet animator for gallery & related cards.
- * Plays a 4x4 (16-frame) WebP/JPEG sheet stored in Cloudflare D1 using GPU CSS positioning.
- * Result: IDM / ADM / MDM extensions detect ZERO video links on Home & Suggestions!
+ * Reads X-Sprite-Cols/Rows/Frames dynamically so both HD 5x5 (25-frame) & 4x4 sheets
+ * play smoothly via GPU CSS positioning with zero aspect-ratio distortion.
  */
-export default function SpritePreviewOverlay({ id, cols = 4, rows = 4, frames = 16, intervalMs = 220, onReady, onProgress }) {
-  const [loaded, setLoaded] = useState(false);
+export default function SpritePreviewOverlay({ id, hd = false, intervalMs = 145, onReady, onProgress }) {
+  const [loadedUrl, setLoadedUrl] = useState('');
+  const [meta, setMeta] = useState({ cols: hd ? 5 : 4, rows: hd ? 5 : 4, frames: hd ? 25 : 16 });
   const [frameIdx, setFrameIdx] = useState(0);
-  const url = `/api/hwasi/preview-sprite/${id}`;
+  const url = `/api/hwasi/preview-sprite/${id}${hd ? '?v=5' : ''}`;
 
   useEffect(() => {
-    setLoaded(false);
+    setLoadedUrl('');
     setFrameIdx(0);
     let cancelled = false;
-    const img = new window.Image();
-    img.onload = () => {
-      if (cancelled) return;
-      setLoaded(true);
-      onReady?.();
-    };
-    img.src = url;
+    let objUrl = '';
+
+    fetch(url)
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const c = Math.max(2, Math.min(6, Number(r.headers.get('X-Sprite-Cols')) || (hd ? 5 : 4)));
+        const rw = Math.max(2, Math.min(6, Number(r.headers.get('X-Sprite-Rows')) || (hd ? 5 : 4)));
+        const fr = Math.max(4, Math.min(c * rw, Number(r.headers.get('X-Sprite-Frames')) || (c * rw)));
+        const blob = await r.blob();
+        if (cancelled) return null;
+        objUrl = URL.createObjectURL(blob);
+        setMeta({ cols: c, rows: rw, frames: fr });
+        setLoadedUrl(objUrl);
+        onReady?.();
+        return null;
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
+      if (objUrl) {
+        try { URL.revokeObjectURL(objUrl); } catch {}
+      }
     };
-  }, [url]);
+  }, [url, hd]);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loadedUrl) return;
+    const total = meta.frames || 16;
+    const stepMs = total >= 24 ? intervalMs : 210;
     const timer = setInterval(() => {
       setFrameIdx((prev) => {
-        const next = (prev + 1) % frames;
-        onProgress?.(Math.min(100, Math.round(((next + 1) / frames) * 100)));
+        const next = (prev + 1) % total;
+        onProgress?.(Math.min(100, Math.round(((next + 1) / total) * 100)));
         return next;
       });
-    }, intervalMs);
+    }, stepMs);
     return () => clearInterval(timer);
-  }, [loaded, frames, intervalMs]);
+  }, [loadedUrl, meta.frames, intervalMs]);
 
-  if (!loaded) return null;
+  if (!loadedUrl) return null;
 
-  const col = frameIdx % cols;
-  const row = Math.floor(frameIdx / cols);
-  const posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
-  const posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+  const col = frameIdx % meta.cols;
+  const row = Math.floor(frameIdx / meta.cols);
+  const posX = meta.cols > 1 ? (col / (meta.cols - 1)) * 100 : 0;
+  const posY = meta.rows > 1 ? (row / (meta.rows - 1)) * 100 : 0;
 
   return (
     <div
@@ -55,8 +72,9 @@ export default function SpritePreviewOverlay({ id, cols = 4, rows = 4, frames = 
         zIndex: 4,
         pointerEvents: 'none',
         borderRadius: 8,
-        backgroundImage: `url("${url}")`,
-        backgroundSize: `${cols * 100}% ${rows * 100}%`,
+        backgroundColor: '#000',
+        backgroundImage: `url("${loadedUrl}")`,
+        backgroundSize: `${meta.cols * 100}% ${meta.rows * 100}%`,
         backgroundPosition: `${posX}% ${posY}%`,
         backgroundRepeat: 'no-repeat',
       }}

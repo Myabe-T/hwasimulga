@@ -71,8 +71,8 @@ export async function POST(req, { params }) {
     if (!/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) {
       return NextResponse.json({ ok: false, error: 'Invalid image sprite payload' }, { status: 400 });
     }
-    if (dataUrl.length > 900000) {
-      return NextResponse.json({ ok: false, error: 'Sprite exceeds max 675KB binary limit' }, { status: 413 });
+    if (dataUrl.length > 1300000) {
+      return NextResponse.json({ ok: false, error: 'Sprite exceeds max 975KB binary limit' }, { status: 413 });
     }
 
     const cols = Math.max(2, Math.min(6, Number(body.cols) || 4));

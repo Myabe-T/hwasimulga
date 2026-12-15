@@ -123,6 +123,7 @@ export default function WatchPage() {
   const [showDownloadVipModal, setShowDownloadVipModal] = useState(false);
   const [videoDurations, setVideoDurations] = useState({});
   const [spriteIds, setSpriteIds] = useState(new Set());
+  const [hdSpriteIds, setHdSpriteIds] = useState(new Set());
   const [d1Ready, setD1Ready] = useState(false);
   const [rewardAdOpen, setRewardAdOpen] = useState(false);
   const [rewardAdCountdown, setRewardAdCountdown] = useState(10);
@@ -132,19 +133,24 @@ export default function WatchPage() {
 
   useEffect(() => {
     if (!d1Ready || !rawVideoId || state !== 'playing' || !src) return;
-    if (spriteIds.has(Number(rawVideoId))) return;
+    if (hdSpriteIds.has(Number(rawVideoId))) return;
     const t = setTimeout(() => {
-      captureSpriteSheetFromUrl(`/api/hwasi/preview/${rawVideoId}`, { cols: 4, rows: 4, cellW: 240, cellH: 135 })
+      captureSpriteSheetFromUrl(`/api/hwasi/preview/${rawVideoId}`, { cols: 5, rows: 5, cellW: 320, cellH: 180 })
         .then(cap => fetch(`/api/hwasi/preview-sprite/${rawVideoId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(cap),
         }))
-        .then(r => { if (r?.ok) setSpriteIds(p => new Set([...p, Number(rawVideoId)])); })
+        .then(r => {
+          if (r?.ok) {
+            setSpriteIds(p => new Set([...p, Number(rawVideoId)]));
+            setHdSpriteIds(p => new Set([...p, Number(rawVideoId)]));
+          }
+        })
         .catch(() => {});
     }, 4500);
     return () => clearTimeout(t);
-  }, [d1Ready, rawVideoId, state, src, spriteIds]);
+  }, [d1Ready, rawVideoId, state, src, hdSpriteIds]);
 
   const reportLearnedDuration = useCallback((vid, sec) => {
     const clean = Math.round(Number(sec) || 0);
@@ -281,6 +287,7 @@ export default function WatchPage() {
           if (spRes?.configured) {
             setD1Ready(true);
             if (Array.isArray(spRes.ids)) setSpriteIds(new Set(spRes.ids.map(Number)));
+            if (Array.isArray(spRes.hdIds)) setHdSpriteIds(new Set(spRes.hdIds.map(Number)));
           }
           const titles = td.titles || {};
           setAllTitles(titles);
@@ -1425,6 +1432,7 @@ export default function WatchPage() {
                   user={user}
                   isPremiumVideo={isVideoPremiumLocked(relId, watchSettings, watchCurated)}
                   hasSprite={spriteIds.has(Number(relId))}
+                  isHdSprite={hdSpriteIds.has(Number(relId))}
                   durationSec={videoDurations[String(relId)]}
                   onDurationLearned={reportLearnedDuration}
                   disablePreview={!hoverPreviewEnabled}
@@ -2945,7 +2953,7 @@ function formatDurShort(sec) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
-function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, hasSprite = false, durationSec = 0, onDurationLearned, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
+function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, hasSprite = false, isHdSprite = false, durationSec = 0, onDurationLearned, disablePreview = false, onOpen, activePreviewId, setActivePreviewId }) {
   const isHovered = !disablePreview && activePreviewId === relId;
   const [isPlayingFrame, setIsPlayingFrame] = useState(false);
   const [previewPct, setPreviewPct] = useState(0);
@@ -3196,6 +3204,7 @@ function RelatedVideoCard({ relId, title, thumbSrc, user, isPremiumVideo, hasSpr
         {isHovered && !disablePreview && hasSprite ? (
           <SpritePreviewOverlay
             id={relId}
+            hd={isHdSprite}
             onReady={() => setIsPlayingFrame(true)}
             onProgress={setPreviewPct}
           />

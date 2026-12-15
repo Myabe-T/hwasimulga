@@ -182,7 +182,7 @@ export default function AdminPage() {
   const [cdnScanEnd, setCdnScanEnd] = useState('');
   const [gapReport, setGapReport] = useState({ desimms: null, hindibf: null });
   const [gapsReportLoading, setGapsReportLoading] = useState(false);
-  const [d1SpriteInfo, setD1SpriteInfo] = useState({ configured: false, count: 0, ids: [] });
+  const [d1SpriteInfo, setD1SpriteInfo] = useState({ configured: false, count: 0, ids: [], hdCount: 0, hdIds: [] });
   const [d1Building, setD1Building] = useState(false);
   const [d1Progress, setD1Progress] = useState({ done: 0, total: 0, saved: 0, failed: 0, status: '' });
   const d1StopRef = useRef(false);
@@ -202,7 +202,7 @@ export default function AdminPage() {
   }, []);
 
   const buildOneD1Sprite = async (vid) => {
-    const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}?admin=1`, { cols: 4, rows: 4, cellW: 240, cellH: 135 });
+    const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}?admin=1`, { cols: 5, rows: 5, cellW: 320, cellH: 180 });
     const up = await fetch(`/api/hwasi/preview-sprite/${vid}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -244,14 +244,32 @@ export default function AdminPage() {
         if (!delSet.has(i)) allKnownSet.add(i);
       }
       const allKnownIds = Array.from(allKnownSet).sort((a, b) => b - a);
+      const isUpgradeHd = batchSize === 'UPGRADE_HD';
       const existingSet = new Set((status.ids || []).map(Number));
-      const missingIds = allKnownIds.filter(id => !existingSet.has(id));
-      const todo = batchSize === 'ALL' ? missingIds : missingIds.slice(0, batchSize);
+      const hdSet = new Set((status.hdIds || []).map(Number));
+      const missingIds = allKnownIds.filter(id => (isUpgradeHd ? !hdSet.has(id) : !existingSet.has(id)));
+      const todo = (batchSize === 'ALL' || isUpgradeHd) ? missingIds : missingIds.slice(0, batchSize);
       if (todo.length === 0) {
-        setD1Progress({ done: 0, total: 0, saved: 0, failed: 0, status: '✅ All active catalog videos already have D1 sprites!' });
+        setD1Progress({
+          done: 0,
+          total: 0,
+          saved: 0,
+          failed: 0,
+          status: isUpgradeHd
+            ? '✨ All active videos already upgraded to HD 5×5 (No-Stretch) sprites!'
+            : '✅ All active catalog videos already have D1 sprites!',
+        });
         return;
       }
-      setD1Progress({ done: 0, total: todo.length, saved: 0, failed: 0, status: `Starting ${todo.length} active videos (3x parallel, skipping ${delSet.size} deleted + ${existingSet.size} cached)...` });
+      setD1Progress({
+        done: 0,
+        total: todo.length,
+        saved: 0,
+        failed: 0,
+        status: isUpgradeHd
+          ? `Upgrading ${todo.length} videos to HD 5×5 (25-frame, No-Stretch, 3x parallel; skipping ${hdSet.size} already HD)...`
+          : `Starting ${todo.length} active videos (3x parallel, skipping ${delSet.size} deleted + ${existingSet.size} cached)...`,
+      });
       let saved = 0;
       let failed = 0;
       let done = 0;
@@ -2757,7 +2775,7 @@ export default function AdminPage() {
                     <div>
                       <strong style={{ color: '#67e8f9', fontSize: 13.5 }}>🛡️ Cloudflare D1 Zero-MP4 Preview Sprites (5 GB Free)</strong>
                       <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2 }}>
-                        Status: <strong style={{ color: d1SpriteInfo.configured ? '#4ade80' : '#fbbf24' }}>{d1SpriteInfo.configured ? `Connected ✓ (${d1SpriteInfo.count} sprites cached)` : 'Check D1 Binding'}</strong> · Stores 16-frame WebP sheets so IDM/MDM see ZERO video links on Gallery!
+                        Status: <strong style={{ color: d1SpriteInfo.configured ? '#4ade80' : '#fbbf24' }}>{d1SpriteInfo.configured ? `Connected ✓ (${d1SpriteInfo.count} cached · ${d1SpriteInfo.hdCount || 0} HD No-Stretch)` : 'Check D1 Binding'}</strong> · Stores 25-frame HD WebP sheets (No Stretch) so IDM/MDM see ZERO video links!
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -2770,6 +2788,9 @@ export default function AdminPage() {
                       </button>
                       <button type="button" className="btn btn-primary btn-sm" style={{ background: 'linear-gradient(135deg,#06b6d4,#7c3aed)', border: 'none' }} disabled={d1Building} onClick={() => runD1SpriteBatch('ALL')}>
                         🌐 Build ALL Missing
+                      </button>
+                      <button type="button" className="btn btn-primary btn-sm" style={{ background: 'linear-gradient(135deg,#ec4899,#f59e0b)', border: 'none' }} disabled={d1Building} onClick={() => runD1SpriteBatch('UPGRADE_HD')}>
+                        ✨ Upgrade ALL to HD (No-Stretch)
                       </button>
                       {d1Building && (
                         <button type="button" className="btn btn-danger btn-sm" onClick={() => { d1StopRef.current = true; }}>
