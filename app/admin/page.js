@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { secureFetch } from '@/lib/crypto';
 import { captureSpriteSheetFromUrl } from '@/lib/spriteCapture';
 import DuplicateFinderTab from '@/components/DuplicateFinderTab';
@@ -184,8 +184,8 @@ export default function AdminPage() {
   const [gapsReportLoading, setGapsReportLoading] = useState(false);
   const [d1SpriteInfo, setD1SpriteInfo] = useState({ configured: false, count: 0, ids: [] });
   const [d1Building, setD1Building] = useState(false);
-  const [d1Progress, setD1Progress] = useState({ done: 0, total: 0, status: '' });
-  const [d1StopReq, setD1StopReq] = useState(false);
+  const [d1Progress, setD1Progress] = useState({ done: 0, total: 0, saved: 0, failed: 0, status: '' });
+  const d1StopRef = useRef(false);
 
   const checkD1SpriteStatus = async () => {
     try {
@@ -197,49 +197,85 @@ export default function AdminPage() {
     }
   };
 
+  useEffect(() => {
+    checkD1SpriteStatus().catch(() => {});
+  }, []);
+
+  const buildOneD1Sprite = async (vid) => {
+    const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}`, { cols: 4, rows: 4, cellW: 200, cellH: 112 });
+    const up = await fetch(`/api/hwasi/preview-sprite/${vid}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cap),
+    });
+    if (!up.ok) {
+      const errJson = await up.json().catch(() => ({}));
+      throw new Error(errJson.error || `D1 HTTP ${up.status}`);
+    }
+    if (cap.duration > 2) {
+      fetch('/api/hwasi/durations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: String(vid), duration: cap.duration }),
+      }).catch(() => {});
+    }
+    return true;
+  };
+
   const runD1SpriteBatch = async (batchSize = 25) => {
     if (d1Building) return;
     const status = await checkD1SpriteStatus();
     if (!status?.configured) {
-      flash('❌ Cloudflare D1 DB binding "DB" is not connected yet. See setup guide!', 'err');
+      flash('❌ Cloudflare D1 DB binding "DB" is not connected yet.', 'err');
       return;
     }
     setD1Building(true);
-    setD1StopReq(false);
+    d1StopRef.current = false;
     try {
       const titlesRes = await fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} }));
       const allKnownIds = Object.keys(titlesRes.titles || {}).map(Number).filter(Boolean).sort((a, b) => b - a);
       const existingSet = new Set((status.ids || []).map(Number));
-      const todo = allKnownIds.filter(id => !existingSet.has(id)).slice(0, batchSize);
+      const missingIds = allKnownIds.filter(id => !existingSet.has(id));
+      const todo = batchSize === 'ALL' ? missingIds : missingIds.slice(0, batchSize);
       if (todo.length === 0) {
-        setD1Progress({ done: 0, total: 0, status: '✅ All catalog videos already have D1 sprites!' });
-        setD1Building(false);
+        setD1Progress({ done: 0, total: 0, saved: 0, failed: 0, status: '✅ All catalog videos already have D1 sprites!' });
         return;
       }
-      setD1Progress({ done: 0, total: todo.length, status: `Building ${todo.length} sprites...` });
+      setD1Progress({ done: 0, total: todo.length, saved: 0, failed: 0, status: `Starting ${todo.length} D1 sprites (2x parallel)...` });
       let saved = 0;
-      for (let i = 0; i < todo.length; i++) {
-        const vid = todo[i];
-        try {
-          const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}`, { cols: 4, rows: 4, cellW: 240, cellH: 135 });
-          const up = await fetch(`/api/hwasi/preview-sprite/${vid}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(cap),
-          });
-          if (up.ok) saved++;
-          if (cap.duration > 2) {
-            fetch('/api/hwasi/durations', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id: String(vid), duration: cap.duration }),
-            }).catch(() => {});
+      let failed = 0;
+      let done = 0;
+      let lastErr = '';
+      const CONCURRENCY = 2;
+
+      for (let i = 0; i < todo.length; i += CONCURRENCY) {
+        if (d1StopRef.current) break;
+        const chunk = todo.slice(i, i + CONCURRENCY);
+        await Promise.all(chunk.map(async (vid) => {
+          if (d1StopRef.current) return;
+          try {
+            await buildOneD1Sprite(vid);
+            saved++;
+          } catch (e) {
+            failed++;
+            lastErr = `#${vid}: ${e?.message || 'Error'}`;
+          } finally {
+            done++;
+            setD1Progress({
+              done,
+              total: todo.length,
+              saved,
+              failed,
+              status: `Saved ${saved}/${done} (${failed} failed) · Current #${vid}${lastErr ? ` · Last issue: ${lastErr}` : ''}`,
+            });
           }
-        } catch {}
-        setD1Progress({ done: i + 1, total: todo.length, status: `Saved ${saved}/${i + 1} D1 sprites (#${vid})` });
+        }));
+        if (done % 10 === 0) {
+          checkD1SpriteStatus().catch(() => {});
+        }
       }
       await checkD1SpriteStatus();
-      flash(`✅ Built ${saved} Zero-MP4 D1 Preview Sprites!`);
+      flash(d1StopRef.current ? `⏸ Stopped D1 build: ${saved} saved, ${failed} failed.` : `✅ Built ${saved} Zero-MP4 D1 Sprites! (${failed} skipped/failed)`);
     } finally {
       setD1Building(false);
     }
@@ -688,6 +724,8 @@ export default function AdminPage() {
     let successCount = 0;
     const importedIds = new Set();
     const BATCH_SIZE = 2;
+    const d1Status = d1SpriteInfo?.configured ? d1SpriteInfo : await checkD1SpriteStatus().catch(() => null);
+    const d1AutoBuild = Boolean(d1Status?.configured);
 
     const postImportBatch = async (subItems) => {
       const res = await fetch('/api/hwasi/scraper', {
@@ -723,6 +761,19 @@ export default function AdminPage() {
             ...batch.map(b => '✓ Saved #' + b.systemId + ' (' + b.site + '): "' + b.title.slice(0, 40) + '" [Thumb + Title + Range]')
           ]);
           if (resData.updatedSettings) setSettings(resData.updatedSettings);
+
+          // Automatically generate & store Zero-MP4 D1 Preview Sprites for newly scraped videos
+          if (d1AutoBuild) {
+            for (const b of batch) {
+              try {
+                setScrapeProgress(p => ({ ...p, status: `Building D1 preview sprite for #${b.systemId}...` }));
+                await buildOneD1Sprite(b.systemId);
+                setScrapeLogs(prev => [...prev, `🛡️ D1 Zero-MP4 Preview Sprite saved for #${b.systemId}`]);
+              } catch (spErr) {
+                setScrapeLogs(prev => [...prev, `⚠️ D1 sprite skipped for #${b.systemId} (${spErr.message})`]);
+              }
+            }
+          }
         } catch (batchErr) {
           // Automatic per-item fallback if multi-item batch hits Worker payload/CPU limit
           setScrapeLogs(prev => [...prev, `⚠️ Retrying batch individually (${batchErr.message})...`]);
@@ -733,6 +784,14 @@ export default function AdminPage() {
               importedIds.add(singleItem.systemId);
               setScrapeLogs(prev => [...prev, '✓ Saved #' + singleItem.systemId + ': "' + singleItem.title.slice(0, 40) + '"']);
               if (sData.updatedSettings) setSettings(sData.updatedSettings);
+              if (d1AutoBuild) {
+                try {
+                  await buildOneD1Sprite(singleItem.systemId);
+                  setScrapeLogs(prev => [...prev, `🛡️ D1 Zero-MP4 Preview Sprite saved for #${singleItem.systemId}`]);
+                } catch (spErr) {
+                  setScrapeLogs(prev => [...prev, `⚠️ D1 sprite skipped for #${singleItem.systemId} (${spErr.message})`]);
+                }
+              }
             } catch (singleErr) {
               setScrapeLogs(prev => [...prev, '❌ Failed #' + singleItem.systemId + ': ' + singleErr.message]);
             }
@@ -754,6 +813,7 @@ export default function AdminPage() {
       }) : prev);
       setScrapeSelected(new Set());
 
+      if (d1AutoBuild) checkD1SpriteStatus().catch(() => {});
       loadAll();
     } catch (err) {
       flash('❌ Import failed: ' + err.message, 'err');
@@ -863,6 +923,7 @@ export default function AdminPage() {
       setManualThumbUrl('');
       setManualDataUrl('');
 
+      if (d1AutoBuild) checkD1SpriteStatus().catch(() => {});
       loadAll();
     } catch (err) {
       flash('❌ Error: ' + err.message, 'err');
@@ -1160,7 +1221,8 @@ export default function AdminPage() {
       const d = await res.json();
       if (res.ok) {
         flash(`✅ ${u.username} marked as verified in Database!`);
-        loadAll();
+        if (d1AutoBuild) checkD1SpriteStatus().catch(() => {});
+      loadAll();
       } else {
         flash(`❌ ${d.error || 'Failed to verify user'}`, 'err');
       }
@@ -2691,11 +2753,19 @@ export default function AdminPage() {
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button type="button" className="btn btn-ghost btn-sm" onClick={checkD1SpriteStatus}>🔍 Check D1</button>
                       <button type="button" className="btn btn-primary btn-sm" disabled={d1Building} onClick={() => runD1SpriteBatch(25)}>
-                        {d1Building ? `⏳ ${d1Progress.done}/${d1Progress.total}` : '⚡ Build 25 Sprites'}
+                        {d1Building ? `⏳ ${d1Progress.done}/${d1Progress.total}` : '⚡ Build Next 25'}
                       </button>
                       <button type="button" className="btn btn-ghost btn-sm" disabled={d1Building} onClick={() => runD1SpriteBatch(100)}>
-                        🚀 Build 100
+                        🔨 Build Next 100
                       </button>
+                      <button type="button" className="btn btn-primary btn-sm" style={{ background: 'linear-gradient(135deg,#06b6d4,#7c3aed)', border: 'none' }} disabled={d1Building} onClick={() => runD1SpriteBatch('ALL')}>
+                        🌐 Build ALL Missing
+                      </button>
+                      {d1Building && (
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => { d1StopRef.current = true; }}>
+                          ⏹ Stop
+                        </button>
+                      )}
                     </div>
                   </div>
                   {d1Progress.status && (

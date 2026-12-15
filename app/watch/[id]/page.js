@@ -134,7 +134,7 @@ export default function WatchPage() {
     if (!d1Ready || !rawVideoId || state !== 'playing' || !src) return;
     if (spriteIds.has(Number(rawVideoId))) return;
     const t = setTimeout(() => {
-      captureSpriteSheetFromUrl(`/api/hwasi/preview/${rawVideoId}`, { cols: 4, rows: 4, cellW: 240, cellH: 135 })
+      captureSpriteSheetFromUrl(`/api/hwasi/preview/${rawVideoId}`, { cols: 4, rows: 4, cellW: 200, cellH: 112 })
         .then(cap => fetch(`/api/hwasi/preview-sprite/${rawVideoId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
