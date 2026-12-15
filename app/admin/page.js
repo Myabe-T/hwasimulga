@@ -202,7 +202,7 @@ export default function AdminPage() {
   }, []);
 
   const buildOneD1Sprite = async (vid) => {
-    const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}`, { cols: 4, rows: 4, cellW: 200, cellH: 112 });
+    const cap = await captureSpriteSheetFromUrl(`/api/hwasi/preview/${vid}?admin=1`, { cols: 4, rows: 4, cellW: 240, cellH: 135 });
     const up = await fetch(`/api/hwasi/preview-sprite/${vid}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -232,21 +232,31 @@ export default function AdminPage() {
     setD1Building(true);
     d1StopRef.current = false;
     try {
-      const titlesRes = await fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} }));
-      const allKnownIds = Object.keys(titlesRes.titles || {}).map(Number).filter(Boolean).sort((a, b) => b - a);
+      const [titlesRes, stRes] = await Promise.all([
+        fetch('/api/hwasi/titles').then(r => r.json()).catch(() => ({ titles: {} })),
+        secureFetch('/api/hwasi/settings').then(r => r.json()).catch(() => settings),
+      ]);
+      const delSet = new Set(((stRes?.deletedIds || settings?.deletedIds) || []).map(Number));
+      const allKnownSet = new Set(Object.keys(titlesRes.titles || {}).map(Number).filter(id => id && !delSet.has(id)));
+      const pEnd = Number(stRes?.end || settings?.end || 0);
+      const pStart = Number(stRes?.start || settings?.start || 1);
+      for (let i = pStart; i <= pEnd; i++) {
+        if (!delSet.has(i)) allKnownSet.add(i);
+      }
+      const allKnownIds = Array.from(allKnownSet).sort((a, b) => b - a);
       const existingSet = new Set((status.ids || []).map(Number));
       const missingIds = allKnownIds.filter(id => !existingSet.has(id));
       const todo = batchSize === 'ALL' ? missingIds : missingIds.slice(0, batchSize);
       if (todo.length === 0) {
-        setD1Progress({ done: 0, total: 0, saved: 0, failed: 0, status: '✅ All catalog videos already have D1 sprites!' });
+        setD1Progress({ done: 0, total: 0, saved: 0, failed: 0, status: '✅ All active catalog videos already have D1 sprites!' });
         return;
       }
-      setD1Progress({ done: 0, total: todo.length, saved: 0, failed: 0, status: `Starting ${todo.length} D1 sprites (2x parallel)...` });
+      setD1Progress({ done: 0, total: todo.length, saved: 0, failed: 0, status: `Starting ${todo.length} active videos (3x parallel, skipping ${delSet.size} deleted + ${existingSet.size} cached)...` });
       let saved = 0;
       let failed = 0;
       let done = 0;
       let lastErr = '';
-      const CONCURRENCY = 2;
+      const CONCURRENCY = 3;
 
       for (let i = 0; i < todo.length; i += CONCURRENCY) {
         if (d1StopRef.current) break;
@@ -270,7 +280,7 @@ export default function AdminPage() {
             });
           }
         }));
-        if (done % 10 === 0) {
+        if (done % 9 === 0) {
           checkD1SpriteStatus().catch(() => {});
         }
       }

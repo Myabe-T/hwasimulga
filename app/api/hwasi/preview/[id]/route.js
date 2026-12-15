@@ -79,19 +79,31 @@ export async function GET(req, { params }) {
     ? `https://cdn.hindibf.com.co/${cdnVid}.mp4`
     : `https://cdn.desimms.com.co/${cdnVid}.mp4`;
 
+  const reqUrl = new URL(req.url);
+  const isAdminCapture = reqUrl.searchParams.get('admin') === '1';
+  let maxSliceBytes = 524287;
+  let initSliceBytes = 393215;
+  if (isAdminCapture) {
+    const admSess = await getSession().catch(() => null);
+    if (admSess && ['admin', 'advisor'].includes(admSess.role)) {
+      maxSliceBytes = 2097151;  // 2MB fast chunk for Admin D1 sprite builder
+      initSliceBytes = 1572863; // 1.5MB initial header + first 5s in 1 request
+    }
+  }
+
   let range = req.headers.get('Range') || req.headers.get('range');
-  
-  // Initial request with no range or bytes=0- → cap to fast 384KB for rapid sub-second preview start
+
+  // Initial request with no range or bytes=0- -> cap to fast slice
   if (!range || range === 'bytes=0-') {
-    range = 'bytes=0-393215';
+    range = `bytes=0-${initSliceBytes}`;
   } else if (/^bytes=-\d+$/.test(range)) {
     // Suffix range allowed as-is (used by MP4 demuxer to find tail moov)
   } else {
     const match = range.match(/bytes=(\d+)-(\d*)/);
     if (match) {
       const start = parseInt(match[1], 10);
-      const end = match[2] ? parseInt(match[2], 10) : start + 524287;
-      const cappedEnd = Math.min(end, start + 524287);
+      const end = match[2] ? parseInt(match[2], 10) : start + maxSliceBytes;
+      const cappedEnd = Math.min(end, start + maxSliceBytes);
       range = `bytes=${start}-${cappedEnd}`;
     }
   }
